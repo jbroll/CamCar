@@ -4,8 +4,8 @@ The camera is **onboard** — no wiring. What you wire is the drive train and
 peripherals: two DC motors through an **L298N** H-bridge, two servos for the
 camera gimbal, a headlight LED, and (S3 only) a battery-voltage divider.
 
-`src/board_config.h` is the single source of truth for every GPIO; the tables
-below mirror it. All logic is **3.3 V**; the L298N accepts 3.3 V logic on its
+`src/board_config_esp32s3.h` and `src/board_config_esp32cam.h` define every GPIO;
+the tables below mirror them. All logic is **3.3 V**; the L298N accepts 3.3 V logic on its
 inputs.
 
 ## Bill of materials
@@ -96,7 +96,7 @@ A divider scales the pack voltage into the ADC range (≤ 3.3 V):
 `Vadc = Vbat × 100k/(100k+200k) = Vbat / 3` → 8.4 V maps to 2.8 V, safely under
 the ADC ceiling. The firmware constants must match the parts:
 `BATTERY_DIVIDER = 3.0`, `BATTERY_VMIN = 6.0`, `BATTERY_VMAX = 8.4` (in
-`CamCar.ino`). The AI-Thinker has **no free ADC1 pin**, so it has no battery
+`src/Car.cpp`). The AI-Thinker has **no free ADC1 pin**, so it has no battery
 sense.
 
 ## GPIO map — Freenove ESP32-S3 (primary)
@@ -111,6 +111,10 @@ sense.
 | Headlight | 14 | LED + 220 Ω resistor |
 | Battery sense | 1 | divider midpoint (ADC1_CH0) |
 | Status LED | 2 | onboard (no wiring) |
+
+The camera uses GPIO 4 to 13 and 15 to 18. GPIO 48 (the onboard NeoPixel) is
+free. The microSD slot cannot be used, because the left motor has its pins 39
+and 40.
 
 ## GPIO map — AI-Thinker ESP32-CAM (legacy)
 

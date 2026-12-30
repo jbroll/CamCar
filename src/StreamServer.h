@@ -15,7 +15,7 @@
 // (the producer). Subclasses implement run() with their wire protocol and read
 // frames via CameraHandler::copyLatestFrame(); they never grab the camera.
 //
-// See CLAUDE.md "Camera streaming": the producer publishes each frame into a
+// See docs/streaming.md: the producer publishes each frame into a
 // cross-core double buffer, so these consumer tasks are safe on another core.
 class StreamServer : public WiFiServer {
 public:

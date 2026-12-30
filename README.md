@@ -9,15 +9,21 @@ flash. It builds in two profiles, each for either board:
   servo pins are left alone.
 
 Built as an Arduino sketch compiled with `arduino-cli` via the `Makefile`.
-For the authoritative, in-depth notes (architecture, gotchas, the hard-won
-lessons), see [`CLAUDE.md`](CLAUDE.md) — it is kept current; this README is the
-overview.
+
+Documentation:
+
+- [Development](docs/development.md): build, flash and test
+- [Wiring](docs/WIRING.md): pins, power and parts for the car
+- [Video streaming](docs/streaming.md): viewers, resolution and passwords
+- [Camera clock](docs/camera-clock.md): frame rate and WiFi interference
+- [Control protocol](docs/control-protocol.md): WebSocket messages
+- [Architecture](docs/architecture.md): modules and stored settings
 
 ## Features
 
 - **Live video** three ways, all fed concurrently from one paced capture
   (a single producer fans each frame out to every viewer):
-  - in-page WebSocket JPEG stream (the web UI; one viewer at a time)
+  - in-page WebSocket JPEG stream (the web UI)
   - **HTTP-MJPEG**, **multi-client**, at `:81/stream`
     (`multipart/x-mixed-replace`) for VLC, ffmpeg, Home Assistant, NVRs, Motion
   - **RTSP / RTP-JPEG**, **multi-client**, at `rtsp://<host>:554/mjpeg/1`
@@ -30,7 +36,7 @@ overview.
   resolution **lock**, a **headlight** toggle, and a **camera stop** button
 - **Adaptive resolution** — backs off under WiFi congestion, recovers when clear
 - **XCLK tuning** — a camera-clock menu and one-click **auto-tune** that finds the
-  fastest WiFi-clean clock for your network (see *The XCLK story* below)
+  fastest WiFi-clean clock for your network (see [Camera clock](docs/camera-clock.md))
 - **Status readouts** — fps / resolution / KB-per-frame, device uptime, and
   battery voltage (`car` on the S3, with a divider on GPIO 1)
 - **Network niceties** — `camcar-<id>.local` (`car`) or `cam-<id>.local`
@@ -66,7 +72,7 @@ with `TARGET=cam` for the AI-Thinker. The profile defaults to `car`; override wi
 make install              # esp32 core 3.x + libs (ESP32Servo, Async TCP, ESP Async WebServer)
 make build                # regenerate embedded web assets, then arduino-cli compile
 make upload               # build + flash over PORT (S3: /dev/ttyACM0, CAM: /dev/ttyUSB0)
-make monitor              # serial monitor @ 115200  (resets the board — see Gotchas)
+make monitor              # serial monitor @ 115200  (resets the board)
 make test                 # functional suite vs a live board (HOST=…); needs ffmpeg for RTSP
 
 make upload TARGET=cam PROFILE=camera   # camera-only firmware on the AI-Thinker
@@ -110,32 +116,6 @@ setup access point (`CamCar-setup` / `camcarsetup`) serving
 | `rtsp://<host>:554/mjpeg/1` | RTSP / RTP-JPEG, multi-client (TCP or UDP) |
 | `/snapshot?res=<0–4>[&download=1]` | one high-res still (up to UXGA) |
 | `/config` | WiFi + settings editor (NVS) |
-
-## The XCLK story (the most important thing to know)
-
-The camera's master clock (XCLK) **boots at 8 MHz** — the always-safe value.
-Raising it increases the frame rate, but at many frequencies the LEDC-generated
-clock radiates into the 2.4 GHz band and wrecks WiFi throughput. The clean
-frequencies are a *comb of narrow bands* whose positions depend on your board
-**and** your WiFi channel — so there's no universal "best" value.
-
-The UI's **Auto-tune** button handles this: the firmware sweeps 8–20 MHz (0.5 MHz
-steps), scores each by delivered fps, and adopts + persists the fastest clean one
-(e.g. ~14.5 MHz / ~+80 % fps on a clean S3 link). It **boots safe at 8 MHz** and
-applies the saved value only after WiFi associates; the **camera-stop** button is
-the recovery if a saved clock ever disturbs WiFi (stopping it halts the XCLK and
-clears the air). Full background is in `CLAUDE.md`.
-
-## Gotchas
-
-- **Opening a serial monitor resets the board** (the USB-serial chip toggles
-  reset), so the video stream drops. Use the in-browser stats overlay for live
-  monitoring, not `make monitor`.
-- **Single WS viewer** — the in-page `/Camera` WebSocket streams to one client at
-  a time; a second `/Camera` connection steals the stream. (The `:81` MJPEG and
-  `:554` RTSP servers each serve several concurrent clients — only the WS path is
-  single-viewer.)
-- `src/gen/` is generated and gitignored — edit `webroot/` / `.env` and rebuild.
 
 ## License & credits
 
