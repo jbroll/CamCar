@@ -23,6 +23,7 @@ CRtspSession::CRtspSession(SOCKET aClient, CStreamer * aStreamer) : LinkedListEl
     m_ClientRTPPort  =  0;
     m_ClientRTCPPort =  0;
     m_TcpTransport   =  false;
+    m_HoldsUdpTransport = false;
     m_streaming = false;
     m_stopped = false;
 
@@ -39,7 +40,8 @@ CRtspSession::CRtspSession(SOCKET aClient, CStreamer * aStreamer) : LinkedListEl
 
 CRtspSession::~CRtspSession()
 {
-    m_Streamer->ReleaseUdpTransport();
+    if (m_HoldsUdpTransport)
+        m_Streamer->ReleaseUdpTransport();
     closesocket(m_RtspClient);
 }
 
@@ -526,9 +528,9 @@ void CRtspSession::InitTransport(u_short aRtpPort, u_short aRtcpPort)
     m_RtpClientPort  = aRtpPort;
     m_RtcpClientPort = aRtcpPort;
 
-    if (!m_TcpTransport)
+    if (!m_TcpTransport && !m_HoldsUdpTransport)
     {   // allocate port pairs for RTP/RTCP ports in UDP transport mode
-        m_Streamer->InitUdpTransport();
+        m_HoldsUdpTransport = m_Streamer->InitUdpTransport();
     };
 };
 
@@ -544,8 +546,10 @@ void CRtspSession::Handle_RtspSETUP()
     if (m_TcpTransport)
         snprintf(Transport,sizeof(Transport),"RTP/AVP/TCP;unicast;interleaved=0-1");
     else
+        // CamCar patch: no source=, so clients send their firewall-opening
+        // packets to the host they connected to (stock said 127.0.0.1).
         snprintf(Transport,sizeof(Transport),
-                 "RTP/AVP;unicast;destination=127.0.0.1;source=127.0.0.1;client_port=%i-%i;server_port=%i-%i",
+                 "RTP/AVP;unicast;client_port=%i-%i;server_port=%i-%i",
                  m_ClientRTPPort,
                  m_ClientRTCPPort,
                  m_Streamer->GetRtpServerPort(),

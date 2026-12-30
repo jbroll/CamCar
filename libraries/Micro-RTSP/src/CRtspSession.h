@@ -71,6 +71,7 @@ private:
     IPPORT m_ClientRTPPort;                                   /// client port for UDP based RTP transport
     IPPORT m_ClientRTCPPort;                                  /// client port for UDP based RTCP transport
     bool m_TcpTransport;                                      /// if Tcp based streaming was activated
+    bool m_HoldsUdpTransport;                                 // CamCar patch: release only what this session took
     CStreamer    * m_Streamer;                                /// the UDP or TCP streamer of that session
 
     // parameters of the last received RTSP request
