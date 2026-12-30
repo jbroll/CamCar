@@ -1,11 +1,12 @@
 #!/bin/bash
 set -e
 
-# Usage: ./file-entry.sh input_file [car|camera]
+# Usage: ./file-entry.sh input_file [car|camera|presence]
 # Example: ./file-entry.sh webroot/index.html camera
 #
 # In HTML, @TITLE@ becomes the profile's title, and the lines from <!-- car -->
-# to <!-- /car --> are left out of any other profile.
+# to <!-- /car --> are left out of any other profile. The same goes for the
+# names of the other profiles.
 
 input="$1"
 profile="${2:-car}"
@@ -59,11 +60,9 @@ function profiled {
     case "$filename" in
         *.html)
             title=$(sed -n 's/^#define PROFILE_TITLE "\(.*\)"/\1/p' src/gen/profile.h)
-            if [ "$profile" = car ]; then
-                sed -e '/<!-- \/\{0,1\}car -->/d' -e "s/@TITLE@/$title/" "$input"
-            else
-                sed -e '/<!-- car -->/,/<!-- \/car -->/d' -e "s/@TITLE@/$title/" "$input"
-            fi ;;
+            sed -e "/<!-- \/\{0,1\}$profile -->/d" \
+                -e '/<!-- [a-z]* -->/,/<!-- \/[a-z]* -->/d' \
+                -e "s/@TITLE@/$title/" "$input" ;;
         *) cat "$input" ;;
     esac
 }

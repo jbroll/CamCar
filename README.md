@@ -2,11 +2,13 @@
 
 Firmware for the **Freenove ESP32-S3-WROOM CAM** and the classic **AI-Thinker
 ESP32-CAM**. It streams live JPEG video and serves a self-contained web UI from
-flash. It builds in two profiles, each for either board:
+flash. It builds in three profiles, each for either board:
 
 - **`car`** (default): camera, tank motors, pan/tilt servos and the joystick UI
 - **`camera`**: live view, snapshots and camera settings only. The motor and
   servo pins are left alone.
+- **`presence`**: the camera, plus a sensor that reports whether anyone is in
+  the room
 
 Built as an Arduino sketch compiled with `arduino-cli` via the `Makefile`.
 
@@ -15,6 +17,7 @@ Documentation:
 - [Development](docs/development.md): build, flash and test
 - [Wiring](docs/WIRING.md): pins, power and parts for the car
 - [Video streaming](docs/streaming.md): viewers, resolution and passwords
+- [Presence detection](docs/presence.md): readings, settings and limits
 - [Camera clock](docs/camera-clock.md): frame rate and WiFi interference
 - [Control protocol](docs/control-protocol.md): WebSocket messages
 - [Architecture](docs/architecture.md): modules and stored settings
@@ -37,10 +40,12 @@ Documentation:
 - **Adaptive resolution** — backs off under WiFi congestion, recovers when clear
 - **XCLK tuning** — a camera-clock menu and one-click **auto-tune** that finds the
   fastest WiFi-clean clock for your network (see [Camera clock](docs/camera-clock.md))
+- **Presence** (`presence`): occupied or empty, and where the last movement was,
+  as JSON at `/presence` and in the web UI
 - **Status readouts** — fps / resolution / KB-per-frame, device uptime, and
   battery voltage (`car` on the S3, with a divider on GPIO 1)
-- **Network niceties** — `camcar-<id>.local` (`car`) or `cam-<id>.local`
-  (`camera`) via mDNS, a DHCP hostname, and a
+- **Network niceties** — `camcar-<id>.local` (`car`), `cam-<id>.local`
+  (`camera`) or `presence-<id>.local` (`presence`) via mDNS, a DHCP hostname, and a
   `/config` page for WiFi + settings
 
 ## Hardware
@@ -66,24 +71,26 @@ in [`src/board_config_esp32cam.h`](src/board_config_esp32cam.h).
 
 Everything goes through the `Makefile`. The board defaults to the S3; override
 with `TARGET=cam` for the AI-Thinker. The profile defaults to `car`; override with
-`PROFILE=camera`.
+`PROFILE=camera` or `PROFILE=presence`.
 
 ```bash
 make install              # esp32 core 3.x + libs (ESP32Servo, Async TCP, ESP Async WebServer)
 make build                # regenerate embedded web assets, then arduino-cli compile
 make upload               # build + flash over PORT (S3: /dev/ttyACM0, CAM: /dev/ttyUSB0)
 make monitor              # serial monitor @ 115200  (resets the board)
+make test-unit            # presence detector tests, no board needed
 make test                 # functional suite vs a live board (HOST=…); needs ffmpeg for RTSP
 
 make upload TARGET=cam PROFILE=camera   # camera-only firmware on the AI-Thinker
-make build-all                          # compile all four board/profile combinations
+make build-all                          # compile all six board/profile combinations
 make upload-ota PROFILE=camera HOST=camcar-f0f5bd.local   # flash over WiFi
 ```
 
 Binaries land in `build/<target>-<profile>/CamCar.ino.bin`. A board can switch
 profile with `make upload-ota` or the Firmware Update box in the web UI. WiFi
 settings, passwords and drive calibration stay on the board. A board without a
-hostname of its own changes name, from `camcar-<id>` to `cam-<id>` or back.
+hostname of its own changes name with the profile, for example from
+`camcar-<id>` to `cam-<id>`.
 
 `make build` (compile) is the primary way to verify **without a board**.
 `make test` takes the device password as `DEVICE_PASS=` (default `camcar`).
@@ -96,8 +103,9 @@ setup access point (`CamCar-setup` / `camcarsetup`) serving
 
 ## Using it
 
-1. Flash, then find the board: `http://camcar-<id>.local/` or
-   `http://cam-<id>.local/` (mDNS), or the IP from the serial log / your router.
+1. Flash, then find the board: `http://camcar-<id>.local/`,
+   `http://cam-<id>.local/` or `http://presence-<id>.local/` (mDNS), or the
+   IP from the serial log / your router.
 2. On the car, drive with the left joystick, aim the camera with the right; the top-right
    menus set resolution / quality / camera clock; buttons handle lock, headlight,
    snapshot, and camera stop.
@@ -115,6 +123,7 @@ setup access point (`CamCar-setup` / `camcarsetup`) serving
 | `:81/stream` | HTTP-MJPEG (`multipart/x-mixed-replace`), multi-client |
 | `rtsp://<host>:554/mjpeg/1` | RTSP / RTP-JPEG, multi-client (TCP or UDP) |
 | `/snapshot?res=<0–4>[&download=1]` | one high-res still (up to UXGA) |
+| `/presence` | occupancy as JSON (`presence`) |
 | `/config` | WiFi + settings editor (NVS) |
 
 ## License & credits
@@ -125,3 +134,5 @@ MIT — see [LICENSE](LICENSE).
 - Ported to the Freenove ESP32-S3 and extended by **John B. Roll Jr.**
 - Joystick UI adapted from the MIT-licensed Bobboteck JoyStick project
   (© 2015 Roberto D'Amico)
+- Person detection model from TensorFlow Lite Micro, Apache License 2.0
+  (© 2019 The TensorFlow Authors)

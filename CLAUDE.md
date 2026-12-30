@@ -1,8 +1,8 @@
 # CLAUDE.md
 
 Arduino firmware for the Freenove ESP32-S3-WROOM CAM (`TARGET=s3`) and the
-AI-Thinker ESP32-CAM (`TARGET=cam`). It builds as a camera car (`PROFILE=car`) or
-a camera (`PROFILE=camera`).
+AI-Thinker ESP32-CAM (`TARGET=cam`). It builds as a camera car (`PROFILE=car`),
+a camera (`PROFILE=camera`), or a room presence sensor (`PROFILE=presence`).
 
 Keep this file short. Project knowledge goes in `docs/`, by subject:
 
@@ -10,6 +10,7 @@ Keep this file short. Project knowledge goes in `docs/`, by subject:
 - [architecture.md](docs/architecture.md): modules, profiles, web files, settings
 - [streaming.md](docs/streaming.md): capture, MJPEG, RTSP, passwords
 - [camera-clock.md](docs/camera-clock.md): XCLK and WiFi interference
+- [presence.md](docs/presence.md): presence detection
 - [control-protocol.md](docs/control-protocol.md): WebSocket messages
 - [WIRING.md](docs/WIRING.md): pins, power, parts
 

@@ -526,6 +526,21 @@ def make_tests(host, args):
             ctl.close()
         return "tank/camr accepted, stream alive"
 
+    def test_presence():
+        if device_profile(host) != "presence":
+            raise SkipTest("no presence detection in this profile")
+        try:
+            urllib.request.urlopen(f"http://{host}/presence", timeout=8)
+            code = 200
+        except urllib.error.HTTPError as e:
+            code = e.code
+        assert code == 401, f"expected 401 without creds, got {code}"
+        p = json.loads(http_get(host, "/presence")[2])
+        assert p["camera"], "the detector gets no pictures"
+        assert isinstance(p["occupied"], bool), p
+        assert 0 <= p["x"] <= 1 and 0 <= p["y"] <= 1, p
+        return f"occupied={p['occupied']}, {p['look_ms']} ms per look"
+
     def test_ota_auth():
         # POST /update with no credentials must be rejected (401), proving the
         # endpoint is auth-gated and never flashes for anonymous clients.
@@ -553,6 +568,7 @@ def make_tests(host, args):
         ("config_fps", test_config_fps),
         ("config_xclk", test_config_xclk),
         ("control_drive", test_control_drive),
+        ("presence", test_presence),
         ("ota_auth", test_ota_auth),
         ("rtsp_tcp", test_rtsp_tcp),
         ("rtsp_udp", test_rtsp_udp),

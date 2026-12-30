@@ -10,6 +10,7 @@
 | `libraries/Micro-RTSP` | changed copy of the RTSP library |
 | `partitions/` | S3 flash layout |
 | `scripts/` | build scripts |
+| `tests/unit/` | presence detector tests that run on a computer |
 | `tests/functional.py` | tests that run against a live board |
 
 [architecture.md](architecture.md) describes the modules.
@@ -20,16 +21,17 @@
 |---|---|
 | `make install` | installs the esp32 core and libraries |
 | `make build` | compiles |
-| `make build-all` | compiles all four board and profile combinations |
+| `make build-all` | compiles all six board and profile combinations |
 | `make upload` | builds and flashes over USB |
 | `make upload-ota HOST=<board>` | builds and flashes over WiFi |
 | `make monitor` | serial monitor at 115200 |
+| `make test-unit` | runs the presence detector tests, without a board |
 | `make test HOST=<board>` | runs the tests |
 
 | Variable | Values |
 |---|---|
 | `TARGET` | `s3` (default) or `cam` |
-| `PROFILE` | `car` (default) or `camera` |
+| `PROFILE` | `car` (default), `camera` or `presence` |
 | `PORT` | default `/dev/ttyACM0` for `s3`, `/dev/ttyUSB0` for `cam` |
 | `DEVICE_PASS` | device password, default `camcar` |
 
@@ -57,7 +59,7 @@ updates over WiFi work.
 ## Tests
 
 `make test` needs a board on the network, and `ffmpeg` for the RTSP tests. It
-needs no Python packages. Driving is skipped on camera firmware.
+needs no Python packages. Tests for another profile are skipped.
 
 Pass options with `TESTFLAGS`:
 

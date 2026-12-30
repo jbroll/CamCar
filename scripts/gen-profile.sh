@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-# Usage: gen-profile.sh car|camera
+# Usage: gen-profile.sh car|camera|presence
 # Writes src/gen/profile.h. A profile change empties src/gen first, because
 # everything in it gets compiled and the other profile's assets must not be.
 
@@ -10,12 +10,14 @@ gen="src/gen"
 output="$gen/profile.h"
 
 case "$profile" in
-    car)    has_car=1; host=camcar; title="CamCar" ;;
-    camera) has_car=0; host=cam;    title="Camera" ;;
-    *) echo "Unknown PROFILE '$profile' (use car or camera)" >&2; exit 1 ;;
+    car)      has_car=1; has_presence=0; host=camcar;   title="CamCar" ;;
+    camera)   has_car=0; has_presence=0; host=cam;      title="Camera" ;;
+    presence) has_car=0; has_presence=1; host=presence; title="Presence" ;;
+    *) echo "Unknown PROFILE '$profile' (use car, camera or presence)" >&2; exit 1 ;;
 esac
 
-if grep -qs "PROFILE_NAME \"$profile\"" "$output"; then exit 0; fi
+if grep -qs "PROFILE_NAME \"$profile\"" "$output" &&
+   grep -qs "HAS_PRESENCE" "$output"; then exit 0; fi
 
 mkdir -p "$gen"
 rm -f "$gen"/*
@@ -28,6 +30,7 @@ cat > "$output" << END
 #define PROFILE_TITLE "$title"
 #define HOSTNAME_PREFIX "$host"
 #define HAS_CAR $has_car
+#define HAS_PRESENCE $has_presence
 
 #endif
 END

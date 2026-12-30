@@ -17,8 +17,10 @@ video path and [camera-clock.md](camera-clock.md) for the camera clock.
 | `src/PrefEdit.h`, `src/Prefs.h` | stored settings and password checks | all |
 | `src/OtaWeb.h` | firmware update at `/update` | all |
 | `src/Car.*` | motors, servos, calibration, battery | `car` |
+| `src/presence/*` | [presence detection](presence.md) and `/presence` | `presence` |
 | `webroot/app.js`, `style.css` | camera page | all |
 | `webroot/drive.js`, `drive.css`, `joystick.js` | joysticks, battery, calibration page | `car` |
+| `webroot/presence.js`, `presence.css` | occupancy display and settings | `presence` |
 
 Every GPIO is defined in `src/board_config_esp32s3.h` or
 `src/board_config_esp32cam.h`. `src/board_config.h` includes the right one.
@@ -29,14 +31,18 @@ source file. `PrefEdit.h` can be included anywhere.
 ## Profiles
 
 `scripts/gen-profile.sh` writes `src/gen/profile.h` with `PROFILE_NAME`,
-`PROFILE_TITLE`, `HOSTNAME_PREFIX` and `HAS_CAR`. It empties `src/gen/` when the
-profile changes, because Arduino compiles everything in that folder.
+`PROFILE_TITLE`, `HOSTNAME_PREFIX`, `HAS_CAR` and `HAS_PRESENCE`. It empties
+`src/gen/` when the profile changes, because Arduino compiles everything in that
+folder.
 
 - In `index.html`, lines between `<!-- car -->` and `<!-- /car -->` are left out
-  of other profiles, and `@TITLE@` becomes the profile's title.
-- `drive.js` listens for the `device-status`, `settings-open` and
-  `settings-loaded` document events that `app.js` sends, so `app.js` has no car
-  code.
+  of other profiles. `<!-- presence -->` works the same way. `@TITLE@` becomes
+  the profile's title.
+- `drive.js` and `presence.js` listen for the `device-status`, `settings-open` and
+  `settings-loaded` document events that `app.js` sends, so `app.js` has no code
+  for one profile.
+- With `HAS_PRESENCE`, the camera takes 3 frames a second when nobody is
+  watching. Otherwise it takes none.
 - `/config.json` reports the running profile as `profile`.
 - Drive calibration stays stored on camera firmware, so a board can go back to
   `car` without recalibrating.

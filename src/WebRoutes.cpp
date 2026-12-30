@@ -8,6 +8,7 @@
 #include "WebHandler.h"
 #include "WifiLink.h"
 #include "gen/profile.h"
+#include "presence/Presence.h"
 
 namespace WebRoutes {
 
@@ -70,6 +71,9 @@ void begin(AsyncWebServer& server, AsyncWebSocket& wsCamera,
 #if HAS_CAR
     json += "," + Car::calibrationJson();
 #endif
+#if HAS_PRESENCE
+    json += "," + Presence::settingsJson();
+#endif
     json += "}";
     AsyncWebServerResponse* resp = request->beginResponse(200, "application/json", json);
     resp->addHeader("Cache-Control", "no-store");
@@ -108,6 +112,9 @@ void begin(AsyncWebServer& server, AsyncWebSocket& wsCamera,
     request->send(response);
   });
 
+#if HAS_PRESENCE
+  Presence::route(server);
+#endif
   WebHandler::begin(server);
 
   AwsHandshakeHandler gate = [](AsyncWebServerRequest* r) { return PrefEdit::checkAuth(r); };

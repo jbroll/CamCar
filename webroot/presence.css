@@ -1,0 +1,44 @@
+#presence {
+    width: min(92vw, 460px);
+    color: #6f6;
+    font: 13px/1.4 monospace;
+    text-align: center;
+}
+
+#presenceState {
+    padding: 6px;
+    border: 1px solid #0f0;
+    border-radius: 5px;
+    font-size: 20px;
+}
+
+#presenceState.occupied {
+    background: rgba(0, 255, 0, 0.85);
+    color: #000;
+}
+
+#presenceTrack {
+    position: relative;
+    height: 14px;
+    margin: 6px 7px;
+    border-bottom: 1px solid rgba(0, 255, 0, 0.4);
+}
+
+#presenceDot {
+    position: absolute;
+    top: 0;
+    width: 14px;
+    height: 14px;
+    margin-left: -7px;
+    border-radius: 50%;
+    background: #0f0;
+}
+
+#presenceDot.old {
+    opacity: 0.35;
+}
+
+#cfgPresenceSave,
+#cfgPresenceStatus {
+    width: 100%;
+}

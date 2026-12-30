@@ -30,6 +30,7 @@ Binary messages are JPEG frames. Text messages are:
 | `up <seconds>` | time since boot |
 | `fps <n>` | current frame-rate cap |
 | `bat <volts> <percent>` | battery, every 2 seconds (`car` on the S3) |
+| `presence <json>` | [presence readings](presence.md), every 500 ms (`presence` only) |
 | `scanstart` | auto-tune has started |
 | `scan <MHz> <fps>` | one auto-tune result |
 | `scanbest <MHz>` | auto-tune has finished |

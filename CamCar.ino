@@ -16,6 +16,7 @@
 #include "src/RtspStreamServer.h"
 #include "src/WebRoutes.h"
 #include "src/WifiLink.h"
+#include "src/presence/Presence.h"
 
 AsyncWebServer server(80);
 AsyncWebSocket wsCamera("/Camera");
@@ -49,6 +50,9 @@ void setup(void) {
 #if HAS_CAR
   Car::loadCalibration();
 #endif
+#if HAS_PRESENCE
+  Presence::loadSettings();
+#endif
 
   if (PrefEdit::get("device_pass").length() == 0)
     PrefEdit::set("device_pass", DEVICE_PASSWORD_DEFAULT);
@@ -75,12 +79,19 @@ void setup(void) {
   Serial.println("RTSP stream server started on :554 (rtsp://<host>:554/mjpeg/1)");
 
   CameraSettings::restore(camera);
+#if HAS_PRESENCE
+  Presence::begin(camera);
+#endif
 }
 
 void loop() {
   PrefEdit::loop();
 #if HAS_CAR
   if (PrefEdit::consumeChanged()) Car::loadCalibration();   // apply edits live
+#endif
+#if HAS_PRESENCE
+  if (PrefEdit::consumeChanged()) Presence::loadSettings();
+  Presence::tick(wsCamera);
 #endif
   OtaWeb::loop();
   WifiLink::loop();

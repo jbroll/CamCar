@@ -92,6 +92,9 @@ public:
     void removeStreamClient() { if (mStreamClients > 0) mStreamClients--; }
     int  streamClients() const { return mStreamClients; }
 
+    // Keep producing frames at this rate while nobody is watching (0 = stop).
+    void setBackgroundFPS(uint8_t fps) { mBackgroundFPS = fps; }
+
     // Producer side: copy the latest grabbed frame into the shared double buffer
     // so /stream consumers can read it. Called by sendFrame() for every frame.
     void publishSharedFrame(const uint8_t* data, size_t len);
@@ -179,6 +182,7 @@ private:
     // Count of connected HTTP-MJPEG (/stream) clients. While > 0 the producer
     // keeps grabbing even with no WS viewer; /stream consumes via copyLatestFrame.
     volatile int mStreamClients;
+    uint8_t mBackgroundFPS = 0;
 
     // True while the camera is stopped (deinited, XCLK off) -- see setCameraEnabled.
     bool mCameraStopped;

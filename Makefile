@@ -3,8 +3,9 @@
 PYTHON=python3
 ARDUINO_CLI=arduino-cli
 
-# What the firmware does: car (camera, motors, joystick UI; default) or camera
-# (camera only). Any profile builds for any TARGET.
+# What the firmware does: car (camera, motors, joystick UI; default), camera
+# (camera only) or presence (camera that reports whether someone is in the room).
+# Any profile builds for any TARGET.
 PROFILE ?= car
 
 # Board target: s3 (Freenove ESP32-S3-WROOM CAM, default) or cam (AI-Thinker
@@ -44,8 +45,12 @@ INO_FILE=CamCar.ino
 WEBROOT=webroot
 WEBROOT_FILES := $(wildcard $(WEBROOT)/*)
 CAR_ONLY_FILES := $(addprefix $(WEBROOT)/, joystick.js drive.js drive.css)
+PRESENCE_ONLY_FILES := $(addprefix $(WEBROOT)/, presence.js presence.css)
 ifneq ($(PROFILE),car)
 WEBROOT_FILES := $(filter-out $(CAR_ONLY_FILES), $(WEBROOT_FILES))
+endif
+ifneq ($(PROFILE),presence)
+WEBROOT_FILES := $(filter-out $(PRESENCE_ONLY_FILES), $(WEBROOT_FILES))
 endif
 GEN=src/gen
 GEN_FILES := $(patsubst $(WEBROOT)/%, $(GEN)/%_file.cpp, $(WEBROOT_FILES))
@@ -57,7 +62,7 @@ GEN_PROFILE := $(GEN)/profile.h
 # One folder per combination, so that builds don't overwrite each other.
 OUT := build/$(TARGET)-$(PROFILE)
 
-.PHONY: all clean build build-all install upload monitor test upload-ota
+.PHONY: all clean build build-all install upload monitor test test-unit upload-ota
 
 # Functional tests run against a *live* board over the network. Override the
 # target with HOST, e.g. `make test HOST=camcar-840d8e.local` (the AI-Thinker)
@@ -93,8 +98,10 @@ build: gen-sources $(PARTITION_DEP)
 build-all:
 	$(MAKE) build TARGET=s3 PROFILE=car
 	$(MAKE) build TARGET=s3 PROFILE=camera
+	$(MAKE) build TARGET=s3 PROFILE=presence
 	$(MAKE) build TARGET=cam PROFILE=car
 	$(MAKE) build TARGET=cam PROFILE=camera
+	$(MAKE) build TARGET=cam PROFILE=presence
 
 upload: build
 	$(ARDUINO_CLI) upload --fqbn $(BOARD) --port $(PORT) --input-dir $(OUT) $(INO_FILE)
@@ -142,6 +149,12 @@ $(GEN_SECRETS): $(wildcard $(ENV_FILE)) scripts/gen-secrets.sh $(GEN_PROFILE)
 	./scripts/gen-secrets.sh
 
 gen-sources: $(GEN_FILES) $(GEN_ENTRIES) $(GEN_SECRETS)
+
+# Detector tests that run on this computer.
+test-unit:
+	mkdir -p build
+	$(CXX) -std=c++17 -Wall -Wextra -O1 -o build/presence_test tests/unit/presence_test.cpp
+	build/presence_test
 
 # Functional tests against a live board (see HOST/TESTFLAGS above). Stdlib-only
 # (plus ffmpeg for the RTSP tests, which skip cleanly if it is absent), so no

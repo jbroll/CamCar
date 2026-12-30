@@ -9,6 +9,9 @@
 <!-- car -->
     <link rel="stylesheet" href="/drive.css">
 <!-- /car -->
+<!-- presence -->
+    <link rel="stylesheet" href="/presence.css">
+<!-- /presence -->
 </head>
 <body>
     <div id="videoContainer">
@@ -26,6 +29,13 @@
 <!-- /car -->
 
         <div id="centerPanel">
+<!-- presence -->
+            <div id="presence">
+                <div id="presenceState">--</div>
+                <div id="presenceTrack" title="Where the last movement was, left to right"><div id="presenceDot" hidden></div></div>
+                <div id="presenceDetail"></div>
+            </div>
+<!-- /presence -->
             <div id="connectionStatus">
                 <span id="streamStats">--</span>
                 <span id="uptime">up --</span>
@@ -162,6 +172,20 @@
                 <span id="cfgCalStatus"></span>
             </div>
 <!-- /car -->
+<!-- presence -->
+            <div class="cfg-group">
+                <h3>Presence</h3>
+                <label class="cfg-field">Seconds without anyone before the room is empty
+                    <input id="cfgHold" type="number" min="5" max="7200">
+                </label>
+                <label class="cfg-field">Person score needed (1-100)
+                    <input id="cfgPersonMin" type="number" min="1" max="100">
+                </label>
+                <label class="cfg-check"><input id="cfgUseRadio" type="checkbox"> WiFi signal movement counts as motion</label>
+                <button id="cfgPresenceSave" type="button">Save presence settings</button>
+                <span id="cfgPresenceStatus"></span>
+            </div>
+<!-- /presence -->
         </div>
     </div>
 
@@ -173,5 +197,8 @@
 <!-- car -->
     <script src="/drive.js"></script>
 <!-- /car -->
+<!-- presence -->
+    <script src="/presence.js"></script>
+<!-- /presence -->
 </body>
 </html>

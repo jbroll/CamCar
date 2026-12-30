@@ -519,15 +519,18 @@ bool CameraHandler::sendFrame() {
     }
 
     // The single producer. Only grab if someone is watching (WS viewers or a
-    // /stream client). Both consume the frame we publish below.
-    if (mWsCamera.count() == 0 && mStreamClients == 0) {
+    // /stream client) or a background rate is set. All read the frame we publish
+    // below.
+    bool watched = mWsCamera.count() > 0 || mStreamClients > 0;
+    uint8_t rate = watched ? mTargetFPS : mBackgroundFPS;
+    if (rate == 0) {
         return false;
     }
 
     // The ONE fps-cap pacing gate -- the single rate limit that bounds the link,
     // shared by every viewer. Advance the clock per slot whether we send or skip.
     int64_t now = esp_timer_get_time();
-    if (now - mLastFrameTime < 1000000 / mTargetFPS) {
+    if (now - mLastFrameTime < 1000000 / rate) {
         return false;
     }
     mLastFrameTime = now;
@@ -555,6 +558,7 @@ bool CameraHandler::sendFrame() {
         }
     }
     esp_camera_fb_return(fb);
+    if (!watched) return true;
 
     mSentSlots++;
     mDeliveredFrames++;          // free-running; the auto-tune scan metric
