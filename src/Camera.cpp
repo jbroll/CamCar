@@ -152,7 +152,20 @@ bool CameraHandler::initSensor() {
     config.fb_location = psramFound() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM;
     config.fb_count = psramFound() ? 2 : 1;
 
-    esp_err_t err = esp_camera_init(&config);
+    esp_err_t err = ESP_FAIL;
+    // The OV2640 SCCB probe intermittently NACKs on a rapid deinit/re-init
+    // cycle (observed 0x106 ESP_ERR_NOT_SUPPORTED on a saved-XCLK re-init),
+    // leaving the camera dead. Retry a few times with a gap before giving up.
+    for (uint8_t attempt = 0; attempt < 3 && err != ESP_OK; attempt++) {
+        if (attempt > 0) {
+            vTaskDelay(pdMS_TO_TICKS(250));
+            esp_camera_deinit();
+        }
+        err = esp_camera_init(&config);
+        if (err != ESP_OK) {
+            Serial.printf("Camera init attempt %u failed with error 0x%x\n", attempt + 1, err);
+        }
+    }
     if (err != ESP_OK) {
         Serial.printf("Camera init failed with error 0x%x\n", err);
         return false;

@@ -522,8 +522,16 @@ void setup(void) {
   if (savedXclk.length() > 0) {
     float mhz = atof(savedXclk.c_str());
     if (mhz >= 2.0f && mhz <= 20.0f) {
-      camera.setXclkFreq((uint32_t)(mhz * 1000000.0f));
-      Serial.printf("Applied saved XCLK: %s MHz\n", savedXclk.c_str());
+      uint32_t hz = (uint32_t)(mhz * 1000000.0f);
+      if (hz == camera.getXclkFreq()) {
+        // Already at the saved clock (e.g. the 8 MHz boot default): a
+        // deinit/re-init cycle here only risks a flaky sensor probe
+        // (observed 0x106) for zero benefit, so skip it.
+        Serial.printf("Saved XCLK %s MHz already active; skipping re-init\n", savedXclk.c_str());
+      } else {
+        camera.setXclkFreq(hz);
+        Serial.printf("Applied saved XCLK: %s MHz\n", savedXclk.c_str());
+      }
     }
   }
   String savedFps = PrefEdit::get("fps");   // persisted max-fps cap
