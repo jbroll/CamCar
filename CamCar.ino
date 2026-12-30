@@ -292,9 +292,13 @@ String networkHostname() {
   String h = PrefEdit::get("hostname");
   if (h.length() > 0) return h;
   uint64_t mac = ESP.getEfuseMac();
+  // NB: getEfuseMac() is little-endian -- the LOW 24 bits hold the first
+  // three octets (the Espressif OUI, identical on every board), so the
+  // device-unique NIC suffix lives at bits 24..47. Using the low end here
+  // gives every board the same name (observed: two boards, one hostname).
   char buf[20];
   snprintf(buf, sizeof(buf), "camcar-%02x%02x%02x",
-           (uint8_t)(mac >> 0), (uint8_t)(mac >> 8), (uint8_t)(mac >> 16));
+           (uint8_t)(mac >> 24), (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
   return String(buf);
 }
 
