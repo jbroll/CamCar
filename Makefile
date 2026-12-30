@@ -3,6 +3,10 @@
 PYTHON=python3
 ARDUINO_CLI=arduino-cli
 
+# What the firmware does: car (camera, motors, joystick UI; default) or camera
+# (camera only). Any profile builds for any TARGET.
+PROFILE ?= car
+
 # Board target: s3 (Freenove ESP32-S3-WROOM CAM, default) or cam (AI-Thinker
 # ESP32-CAM). Override per-invocation, e.g. `make upload TARGET=cam`.
 TARGET ?= s3
@@ -39,13 +43,21 @@ INO_FILE=CamCar.ino
 
 WEBROOT=webroot
 WEBROOT_FILES := $(wildcard $(WEBROOT)/*)
+CAR_ONLY_FILES := $(addprefix $(WEBROOT)/, joystick.js drive.js drive.css)
+ifneq ($(PROFILE),car)
+WEBROOT_FILES := $(filter-out $(CAR_ONLY_FILES), $(WEBROOT_FILES))
+endif
 GEN=src/gen
 GEN_FILES := $(patsubst $(WEBROOT)/%, $(GEN)/%_file.cpp, $(WEBROOT_FILES))
 GEN_ENTRIES := $(GEN)/file-entries.cpp
 ENV_FILE := .env
 GEN_SECRETS := $(GEN)/secrets.h
+GEN_PROFILE := $(GEN)/profile.h
 
-.PHONY: all clean build install upload monitor test upload-ota
+# One folder per combination, so that builds don't overwrite each other.
+OUT := build/$(TARGET)-$(PROFILE)
+
+.PHONY: all clean build build-all install upload monitor test upload-ota
 
 # Functional tests run against a *live* board over the network. Override the
 # target with HOST, e.g. `make test HOST=camcar-840d8e.local` (the AI-Thinker)
@@ -75,20 +87,26 @@ no-partitions-csv:
 	rm -f partitions.csv
 
 build: gen-sources $(PARTITION_DEP)
-	$(ARDUINO_CLI) compile --fqbn $(BOARD) --libraries $(VENDOR_LIBS) -e $(INO_FILE)
+	$(ARDUINO_CLI) compile --fqbn $(BOARD) --libraries $(VENDOR_LIBS) \
+	  --build-path $(CURDIR)/$(OUT)/work --output-dir $(OUT) $(INO_FILE)
+
+build-all:
+	$(MAKE) build TARGET=s3 PROFILE=car
+	$(MAKE) build TARGET=s3 PROFILE=camera
+	$(MAKE) build TARGET=cam PROFILE=car
+	$(MAKE) build TARGET=cam PROFILE=camera
 
 upload: build
-	$(ARDUINO_CLI) upload --fqbn $(BOARD) --port $(PORT) $(INO_FILE)
+	$(ARDUINO_CLI) upload --fqbn $(BOARD) --port $(PORT) --input-dir $(OUT) $(INO_FILE)
 
 # Wireless firmware update over WiFi: build, then POST the binary to the live
 # board's /update endpoint (device password, no username). Override as needed:
 #   make upload-ota HOST=camcar-f0f5bd.local DEVICE_PASS=secret
 DEVICE_PASS ?= camcar
-S3_BIN := build/esp32.esp32.esp32s3/CamCar.ino.bin
 
 upload-ota: build
 	curl --fail --progress-bar --user ":$(DEVICE_PASS)" \
-	  -F firmware=@$(S3_BIN) http://$(HOST)/update
+	  -F firmware=@$(OUT)/$(INO_FILE).bin http://$(HOST)/update
 	@echo "\nFirmware posted; board rebooting into new image."
 
 monitor:
@@ -106,18 +124,21 @@ clean:
 ports:
 	$(ARDUINO_CLI) board list
 
-$(GEN):
-	mkdir -p $(GEN)
+.PHONY: FORCE
+FORCE:
 
-$(GEN)/%_file.cpp: $(WEBROOT)/% | $(GEN)
-	./scripts/file-entry.sh $<
+$(GEN_PROFILE): FORCE
+	@./scripts/gen-profile.sh $(PROFILE)
+
+$(GEN)/%_file.cpp: $(WEBROOT)/% $(GEN_PROFILE) scripts/file-entry.sh
+	./scripts/file-entry.sh $< $(PROFILE)
 
 $(GEN_ENTRIES): $(GEN_FILES)
 	./scripts/file-system.sh
 
 # Regenerate when .env changes; with no .env present this builds once with
 # empty credential defaults (firmware then falls back to SoftAP setup mode).
-$(GEN_SECRETS): $(wildcard $(ENV_FILE)) scripts/gen-secrets.sh | $(GEN)
+$(GEN_SECRETS): $(wildcard $(ENV_FILE)) scripts/gen-secrets.sh $(GEN_PROFILE)
 	./scripts/gen-secrets.sh
 
 gen-sources: $(GEN_FILES) $(GEN_ENTRIES) $(GEN_SECRETS)
@@ -126,5 +147,5 @@ gen-sources: $(GEN_FILES) $(GEN_ENTRIES) $(GEN_SECRETS)
 # (plus ffmpeg for the RTSP tests, which skip cleanly if it is absent), so no
 # venv or pip install is required.
 test:
-	$(PYTHON) tests/functional.py --host $(HOST) $(TESTFLAGS)
+	DEVICE_PASS='$(DEVICE_PASS)' $(PYTHON) tests/functional.py --host $(HOST) $(TESTFLAGS)
 

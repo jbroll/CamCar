@@ -15,7 +15,7 @@ Transports covered:
   - RTSP / RTP-JPEG   rtsp ://host:554/mjpeg/1     (TCP + UDP, via ffmpeg)
   - snapshot          GET  /snapshot?res=0..4      (port 80)
 
-Config cycling (via the /CarInput WS control channel):
+Config cycling (via the /Control WS control channel):
   - Resolution ladder 0..4 — verified by decoding stream-frame dimensions
   - Quality            — verified by frame validity + size trend
   - Fps                — verified by measured frame rate
@@ -26,6 +26,8 @@ Self-contained except for ffmpeg (RTSP tests skip cleanly if it is absent).
 
 import argparse
 import base64
+import gzip
+import json
 import os
 import shutil
 import socket
@@ -35,6 +37,7 @@ import sys
 import time
 import urllib.request
 import urllib.error
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 # ---- Stream resolution ladder (must match src/Camera.cpp RES_LADDER) --------
@@ -46,6 +49,10 @@ SNAP_LADDER = [(640, 480), (800, 600), (1024, 768), (1280, 1024), (1600, 1200)]
 DEFAULT_RES_INDEX = 2     # VGA
 DEFAULT_QUALITY = 12
 DEFAULT_FPS = 30
+
+# The device password gates every port. Blank Basic username, as in `make upload-ota`.
+DEVICE_PASS = os.environ.get("DEVICE_PASS", "camcar")
+AUTH = "Basic " + base64.b64encode(f":{DEVICE_PASS}".encode()).decode()
 
 
 # ---------------------------------------------------------------------------
@@ -83,7 +90,7 @@ def is_jpeg(data: bytes) -> bool:
 # ---------------------------------------------------------------------------
 def http_get(host, path, port=80, timeout=8):
     url = f"http://{host}:{port}{path}"
-    req = urllib.request.Request(url)
+    req = urllib.request.Request(url, headers={"Authorization": AUTH})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status, dict(r.headers), r.read()
 
@@ -96,7 +103,8 @@ def mjpeg_frames(host, duration, port=81, path="/stream", timeout=12):
     deadline = time.time() + duration
     s = socket.create_connection((host, port), timeout=timeout)
     s.settimeout(timeout)
-    s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
+    s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\n"
+              f"Authorization: {AUTH}\r\n\r\n".encode())
     buf = b""
 
     def fill(minlen):
@@ -180,7 +188,7 @@ class WS:
         self.sock.sendall(
             f"GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n"
             f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
-            f"Sec-WebSocket-Version: 13\r\n\r\n".encode())
+            f"Authorization: {AUTH}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
         self.buf = b""
         while b"\r\n\r\n" not in self.buf:
             self.buf += self.sock.recv(4096)
@@ -268,11 +276,11 @@ def ws_camera_frames(host, count, timeout=10):
     return frames
 
 
-class CarInput:
-    """Control channel: send /CarInput text commands."""
+class Control:
+    """Control channel: send /Control text commands."""
 
     def __init__(self, host, timeout=10):
-        self.ws = WS(host, "/CarInput", timeout=timeout)
+        self.ws = WS(host, "/Control", timeout=timeout)
 
     def send(self, cmd):
         self.ws.send_text(cmd)
@@ -289,7 +297,7 @@ class CarInput:
 # RTSP (via ffmpeg)
 # ---------------------------------------------------------------------------
 def rtsp_frame_count(host, transport, duration, kill_after=None):
-    url = f"rtsp://{host}:554/mjpeg/1"
+    url = f"rtsp://camcar:{urllib.parse.quote(DEVICE_PASS, safe='')}@{host}:554/mjpeg/1"
     # NB: no -rw_timeout / -stimeout — option names vary across ffmpeg builds
     # ("Option not found" aborts the run). The subprocess timeout below is the
     # hang guard; UDP RTP setup occasionally wedges, so callers retry.
@@ -349,12 +357,20 @@ class SkipTest(Exception):
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
+def device_profile(host):
+    return json.loads(http_get(host, "/config.json")[2])["profile"]
+
+
 def make_tests(host, args):
     def test_web_ui():
         status, _headers, body = http_get(host, "/")
         assert status == 200, f"status {status}"
-        assert b"<" in body[:512], "no HTML"
-        return f"{len(body)} bytes"
+        if body[:2] == b"\x1f\x8b":
+            body = gzip.decompress(body)
+        assert b'id="cameraImage"' in body, "not the camera page (wrong DEVICE_PASS?)"
+        profile = device_profile(host)
+        assert (b"joystick" in body) == (profile == "car"), f"wrong page for {profile}"
+        return f"{len(body)} bytes, profile {profile}"
 
     def test_ws_camera():
         # /Camera is single-viewer: a competing viewer (e.g. an open browser
@@ -428,84 +444,86 @@ def make_tests(host, args):
         return f"5 stills, sizes {[s//1024 for s in sizes]} KB"
 
     def test_config_resolution():
-        car = CarInput(host)
+        ctl = Control(host)
         try:
-            car.kv("Lock", 1)          # freeze auto-adapt so the ceiling sticks
+            ctl.kv("Lock", 1)          # freeze auto-adapt so the ceiling sticks
             time.sleep(0.3)
             for idx, (w, h) in enumerate(RES_LADDER):
-                car.kv("Resolution", idx)
+                ctl.kv("Resolution", idx)
                 time.sleep(1.2)        # let the sensor switch
                 frame = sample_last_jpeg(host, 1.5)
                 dim = jpeg_dimensions(frame)
                 assert dim == (w, h), f"index {idx}: stream is {dim}, want {w}x{h}"
         finally:
-            car.kv("Resolution", DEFAULT_RES_INDEX)
-            car.kv("Lock", 0)
-            car.close()
+            ctl.kv("Resolution", DEFAULT_RES_INDEX)
+            ctl.kv("Lock", 0)
+            ctl.close()
         return "ladder 0..4 verified by decoded frame dims"
 
     def test_config_quality():
-        car = CarInput(host)
+        ctl = Control(host)
         try:
-            car.kv("Lock", 1)
-            car.kv("Resolution", DEFAULT_RES_INDEX)
+            ctl.kv("Lock", 1)
+            ctl.kv("Resolution", DEFAULT_RES_INDEX)
             time.sleep(1.0)
             sizes = {}
             for q in (8, 20, 40):
-                car.kv("Quality", q)
+                ctl.kv("Quality", q)
                 time.sleep(0.8)
                 frame = sample_last_jpeg(host, 1.5)
                 sizes[q] = len(frame)
             # lower q number = higher quality = bigger frame
             assert sizes[8] > sizes[40], f"size trend wrong: {sizes}"
         finally:
-            car.kv("Quality", DEFAULT_QUALITY)
-            car.kv("Lock", 0)
-            car.close()
+            ctl.kv("Quality", DEFAULT_QUALITY)
+            ctl.kv("Lock", 0)
+            ctl.close()
         return f"q->size {{8:{sizes[8]},20:{sizes[20]},40:{sizes[40]}}} (monotone)"
 
     def test_config_fps():
-        car = CarInput(host)
+        ctl = Control(host)
         try:
-            car.kv("Fps", 4)
+            ctl.kv("Fps", 4)
             time.sleep(0.5)
             slow = len(sample_frames(host, 3.0)) / 3.0
-            car.kv("Fps", 30)
+            ctl.kv("Fps", 30)
             time.sleep(0.5)
             fast = len(sample_frames(host, 3.0)) / 3.0
             assert slow < fast, f"fps cap not honored: slow={slow:.1f} fast={fast:.1f}"
             assert slow <= 7, f"4fps cap leaked: {slow:.1f}"
         finally:
-            car.kv("Fps", DEFAULT_FPS)
-            car.close()
+            ctl.kv("Fps", DEFAULT_FPS)
+            ctl.close()
         return f"4fps->{slow:.1f}, 30fps->{fast:.1f}"
 
     def test_config_xclk():
         if not args.with_xclk:
             raise SkipTest("use --with-xclk (RF-disruptive, board-specific)")
-        car = CarInput(host)
+        ctl = Control(host)
         try:
             for mhz in (8, args.xclk_restore):
-                car.kv("Xclk", mhz)
+                ctl.kv("Xclk", mhz)
                 time.sleep(2.0)
                 frames = count_mjpeg(host, 2.0)
                 assert len(frames) > 0, f"{mhz}MHz: no frames"
         finally:
-            car.kv("Xclk", args.xclk_restore)
-            car.close()
+            ctl.kv("Xclk", args.xclk_restore)
+            ctl.close()
         return f"8MHz + {args.xclk_restore}MHz both stream; restored {args.xclk_restore}"
 
-    def test_carinput_drive():
-        car = CarInput(host)
+    def test_control_drive():
+        if device_profile(host) != "car":
+            raise SkipTest("no motors in this profile")
+        ctl = Control(host)
         try:
             for cmd in ("tank 0 50", "tank 50 0", "camr 30 -30", "tank 0 0", "camr 0 0"):
-                car.send(cmd)
+                ctl.send(cmd)
                 time.sleep(0.15)
             # still connected + still streaming after the command burst
             assert len(sample_frames(host, 1.5)) > 0, "stream died after drive cmds"
         finally:
-            car.send("tank 0 0")
-            car.close()
+            ctl.send("tank 0 0")
+            ctl.close()
         return "tank/camr accepted, stream alive"
 
     def test_ota_auth():
@@ -534,7 +552,7 @@ def make_tests(host, args):
         ("config_quality", test_config_quality),
         ("config_fps", test_config_fps),
         ("config_xclk", test_config_xclk),
-        ("carinput_drive", test_carinput_drive),
+        ("control_drive", test_control_drive),
         ("ota_auth", test_ota_auth),
         ("rtsp_tcp", test_rtsp_tcp),
         ("rtsp_udp", test_rtsp_udp),
@@ -558,8 +576,10 @@ def main():
     args = ap.parse_args()
 
     print(f"CamCar functional tests -> {args.host}\n")
+    # Look the name up once: a slow .local lookup would use up each sample's time.
+    host = socket.gethostbyname(args.host)
     suite = Suite()
-    tests = make_tests(args.host, args)
+    tests = make_tests(host, args)
     if args.only:
         want = set(args.only.split(","))
         tests = [t for t in tests if t[0] in want]

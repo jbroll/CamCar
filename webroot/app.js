@@ -1,14 +1,19 @@
-// CamCar web UI glue: wires the joysticks, the auto-reconnecting camera/control
-// sockets, the stream-stats overlay, and the resolution/snapshot controls.
-// Depends on joystick.js (Joystick) and socket.js (ReconnectingSocket).
+// Camera UI, used by every profile: the auto-reconnecting camera/control sockets,
+// the stream-stats overlay, and the resolution/snapshot controls. Depends on
+// socket.js (ReconnectingSocket). drive.js adds the car's parts through the
+// "device-status", "settings-open" and "settings-loaded" document events.
 
 var webSocketCameraUrl = "ws://" + window.location.hostname + "/Camera";
-var webSocketCarInputUrl = "ws://" + window.location.hostname + "/CarInput";
+var webSocketControlUrl = "ws://" + window.location.hostname + "/Control";
 var websocketCamera = null;
-var websocketCarInput = null;
+var websocketControl = null;
 var statFrames = 0, statBytes = 0, lastFrameMs = 0;
 var connState = { cam: false, ctl: false };
 var deviceUptimeSec = null, uptimeSyncMs = 0;  // device uptime, resynced from status frames
+
+function emit(name, detail) {
+    document.dispatchEvent(new CustomEvent(name, { detail: detail }));
+}
 
 function renderConn() {
     // No status text -- the connection state just tints the whole status line:
@@ -29,15 +34,12 @@ function updateStreamStats() {
 }
 
 // Text status frames from the device (sent on the camera socket alongside the
-// binary JPEG frames). Currently just "up <seconds>" device uptime.
+// binary JPEG frames).
 function handleStatus(msg) {
+    emit("device-status", msg);
     if (msg.indexOf("up ") === 0) {
         deviceUptimeSec = parseInt(msg.slice(3), 10);
         uptimeSyncMs = Date.now();
-    } else if (msg.indexOf("bat ") === 0) {
-        var p = msg.slice(4).split(" ");   // "<volts> <percent>"
-        var el = document.getElementById("battery");
-        if (el) el.textContent = "bat " + p[0] + "V" + (p[1] !== undefined ? " (" + p[1] + "%)" : "");
     } else if (msg.indexOf("xclk ") === 0) {
         // Keep the menu showing the device's actual XCLK (e.g. a persisted value
         // after reboot). Only adopt it if a matching option exists.
@@ -93,16 +95,6 @@ function renderUptime() {
     el.textContent = "up " + fmtUptime(live);
 }
 
-// Joysticks: motion -> tank drive, camera -> pan/tilt.
-const motionJoystick = new Joystick(
-    document.getElementById('motionJoystick'),
-    (x, y) => { if (websocketCarInput) websocketCarInput.send(`tank ${x} ${y}`); }
-);
-const cameraPanTilt = new Joystick(
-    document.getElementById('cameraPanTilt'),
-    (x, y) => { if (websocketCarInput) websocketCarInput.send(`camr ${x} ${y}`); }
-);
-
 window.onload = function () {
     var cameraImage = document.getElementById("cameraImage");
     var prevUrl = null;
@@ -120,12 +112,12 @@ window.onload = function () {
             prevUrl = url;
         }
     });
-    websocketCarInput = new ReconnectingSocket(webSocketCarInputUrl, {
+    websocketControl = new ReconnectingSocket(webSocketControlUrl, {
         onopen: function () { connState.ctl = true; renderConn(); },
         onclose: function () { connState.ctl = false; renderConn(); }
     });
     websocketCamera.connect();
-    websocketCarInput.connect();
+    websocketControl.connect();
 
     // Watchdog: a half-open socket may never fire onclose, so if the stream goes
     // silent longer than a UXGA snapshot pause, force a reconnect.
@@ -141,7 +133,7 @@ window.onload = function () {
     // backgrounding often kills the socket without an onclose).
     function reconnectAll() {
         if (websocketCamera) websocketCamera.reconnectNow();
-        if (websocketCarInput) websocketCarInput.reconnectNow();
+        if (websocketControl) websocketControl.reconnectNow();
     }
     window.addEventListener('online', reconnectAll);
     document.addEventListener('visibilitychange', function () {
@@ -152,15 +144,15 @@ window.onload = function () {
     setInterval(renderUptime, 1000);
 
     document.getElementById("resolutionSelect").addEventListener("change", function () {
-        if (websocketCarInput) websocketCarInput.send("Resolution," + this.value);
+        if (websocketControl) websocketControl.send("Resolution," + this.value);
     });
 
     document.getElementById("qualitySelect").addEventListener("change", function () {
-        if (websocketCarInput) websocketCarInput.send("Quality," + this.value);
+        if (websocketControl) websocketControl.send("Quality," + this.value);
     });
 
     document.getElementById("fpsSelect").addEventListener("change", function () {
-        if (websocketCarInput) websocketCarInput.send("Fps," + this.value);
+        if (websocketControl) websocketControl.send("Fps," + this.value);
     });
 
     // Populate the XCLK menu at 0.5 MHz steps (8.0 .. 20.0); the device's
@@ -174,12 +166,12 @@ window.onload = function () {
         xsel.appendChild(o);
     }
     xsel.addEventListener("change", function () {
-        if (websocketCarInput) websocketCarInput.send("Xclk," + this.value);
+        if (websocketControl) websocketControl.send("Xclk," + this.value);
     });
 
     // Auto-tune: ask the firmware to scan XCLKs and adopt the fastest clean one.
     document.getElementById("tuneBtn").addEventListener("click", function () {
-        if (websocketCarInput) websocketCarInput.send("XclkScan");
+        if (websocketControl) websocketControl.send("XclkScan");
         var s = document.getElementById("scan");
         if (s) s.textContent = "tuning XCLK… (~75s)";
         closeDialog();   // reveal the video + scan progress behind the overlay
@@ -192,7 +184,7 @@ window.onload = function () {
         camOn = !camOn;
         this.innerHTML = camOn ? "&#9209;" : "&#9654;";   // stop square / play
         this.classList.toggle("active", !camOn);
-        if (websocketCarInput) websocketCarInput.send("Camera," + (camOn ? 1 : 0));
+        if (websocketControl) websocketControl.send("Camera," + (camOn ? 1 : 0));
     });
 
     // Lock toggle: freeze the current resolution (disable auto-adapt). Manual
@@ -202,7 +194,7 @@ window.onload = function () {
         locked = !locked;
         this.classList.toggle("active", locked);
         this.innerHTML = locked ? "&#128274;" : "&#128275;";  // closed / open padlock
-        if (websocketCarInput) websocketCarInput.send("Lock," + (locked ? 1 : 0));
+        if (websocketControl) websocketControl.send("Lock," + (locked ? 1 : 0));
     });
 
     // Headlight toggle.
@@ -210,7 +202,7 @@ window.onload = function () {
     document.getElementById("lightBtn").addEventListener("click", function () {
         lightOn = !lightOn;
         this.classList.toggle("active", lightOn);
-        if (websocketCarInput) websocketCarInput.send("Light," + (lightOn ? 1 : 0));
+        if (websocketControl) websocketControl.send("Light," + (lightOn ? 1 : 0));
     });
 
     function snapUrl(download) {
@@ -243,23 +235,13 @@ window.onload = function () {
         // values; password fields stay blank = "leave unchanged").
         fetch("/config.json").then(function (r) { return r.json(); }).then(function (c) {
             document.getElementById("cfgHostname").value = c.hostname || "";
-            document.getElementById("cfgHostname").placeholder = c.hostname_effective || "camcar-xxxxxx";
+            document.getElementById("cfgHostname").placeholder = c.hostname_effective || "";
             document.getElementById("cfgSsid").value = c.ssid || "";
-            // Calibration fields
-            var cb = function (id, v) { var e = document.getElementById(id); if (e) e.checked = (v == 1); };
-            var nv = function (id, v) { var e = document.getElementById(id); if (e) e.value = v; };
-            cb("cfgMotSwap", c.mot_swap); cb("cfgMotInvL", c.mot_inv_l); cb("cfgMotInvR", c.mot_inv_r);
-            nv("cfgMotLMin", c.mot_l_min); nv("cfgMotLMax", c.mot_l_max);
-            nv("cfgMotRMin", c.mot_r_min); nv("cfgMotRMax", c.mot_r_max);
-            cb("cfgCamSwap", c.cam_swap); cb("cfgPanInv", c.pan_inv); cb("cfgTiltInv", c.tilt_inv);
-            nv("cfgPanMin", c.pan_min); nv("cfgPanMax", c.pan_max);
-            nv("cfgTiltMin", c.tilt_min); nv("cfgTiltMax", c.tilt_max);
+            emit("settings-loaded", c);
         }).catch(function () {});
     }
     function openDialog() {
-        // Safe-stop on open so a held joystick command doesn't persist while
-        // the joysticks are disabled behind the dialog.
-        if (websocketCarInput) { websocketCarInput.send("tank 0 0"); websocketCarInput.send("camr 0 0"); }
+        emit("settings-open");
         document.body.classList.add("dialog-open");
         overlay.hidden = false;
         loadNetSettings();
@@ -308,32 +290,6 @@ window.onload = function () {
             status.textContent = (t.indexOf("reboot") >= 0)
                 ? "Saved — rebooting to apply WiFi…"
                 : "Saved.";
-        }).catch(function () { status.textContent = "Save failed"; });
-    });
-
-    // ---- Calibration save (applies live, no reboot) ----
-    document.getElementById("cfgCalSave").addEventListener("click", function () {
-        var status = document.getElementById("cfgCalStatus");
-        var p = new URLSearchParams();
-        var cb = function (key, id) { p.set(key, document.getElementById(id).checked ? "1" : "0"); };
-        var nv = function (key, id) { p.set(key, String(parseInt(document.getElementById(id).value, 10) || 0)); };
-        cb("mot_swap", "cfgMotSwap"); cb("mot_inv_l", "cfgMotInvL"); cb("mot_inv_r", "cfgMotInvR");
-        nv("mot_l_min", "cfgMotLMin"); nv("mot_l_max", "cfgMotLMax");
-        nv("mot_r_min", "cfgMotRMin"); nv("mot_r_max", "cfgMotRMax");
-        cb("cam_swap", "cfgCamSwap"); cb("pan_inv", "cfgPanInv"); cb("tilt_inv", "cfgTiltInv");
-        nv("pan_min", "cfgPanMin"); nv("pan_max", "cfgPanMax");
-        nv("tilt_min", "cfgTiltMin"); nv("tilt_max", "cfgTiltMax");
-
-        status.textContent = "Saving…";
-        fetch("/config", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: p.toString()
-        }).then(function (r) {
-            if (r.status === 401) { location.reload(); return null; }
-            return r.text();
-        }).then(function (t) {
-            if (t !== null) status.textContent = "Saved.";
         }).catch(function () { status.textContent = "Save failed"; });
     });
 

@@ -214,7 +214,7 @@ bool CameraHandler::begin() {
 // 2.4 GHz WiFi, in which case recover by reflashing.
 bool CameraHandler::setXclkFreq(uint32_t hz) {
     // An auto-tune scan drives initSensor() from scanTick() on the loop task.
-    // This call runs on async_tcp (the /CarInput handler), so honoring it here
+    // This call runs on async_tcp (the /Control handler), so honoring it here
     // would race two concurrent deinit/init sequences. Reject during a scan.
     if (mScanning) {
         Serial.println("[xclk] ignored: auto-tune scan in progress");

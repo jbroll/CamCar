@@ -1,9 +1,12 @@
-# CamCar — ESP32-S3 camera car
+# CamCar — ESP32 camera and camera-car firmware
 
-Firmware for a **Freenove ESP32-S3-WROOM CAM** remote-control car. It streams
-live JPEG video and accepts drive / camera-gimbal commands over WebSockets,
-serving a self-contained web UI from flash. The same firmware also builds for
-the classic **AI-Thinker ESP32-CAM** (camera-focused).
+Firmware for the **Freenove ESP32-S3-WROOM CAM** and the classic **AI-Thinker
+ESP32-CAM**. It streams live JPEG video and serves a self-contained web UI from
+flash. It builds in two profiles, each for either board:
+
+- **`car`** (default): camera, tank motors, pan/tilt servos and the joystick UI
+- **`camera`**: live view, snapshots and camera settings only. The motor and
+  servo pins are left alone.
 
 Built as an Arduino sketch compiled with `arduino-cli` via the `Makefile`.
 For the authoritative, in-depth notes (architecture, gotchas, the hard-won
@@ -19,7 +22,7 @@ overview.
     (`multipart/x-mixed-replace`) for VLC, ffmpeg, Home Assistant, NVRs, Motion
   - **RTSP / RTP-JPEG**, **multi-client**, at `rtsp://<host>:554/mjpeg/1`
     (TCP-interleaved or UDP) for NVR-native clients
-- **Tank drive** — proportional differential drive on both tracks (sign-magnitude
+- **Tank drive** (`car`) — proportional differential drive on both tracks (sign-magnitude
   PWM), plus **pan/tilt** camera gimbal, both via on-screen multi-touch joysticks
 - **High-res snapshot** — `GET /snapshot?res=<0–4>[&download=1]`, up to UXGA
   (1600×1200); view or download
@@ -29,8 +32,9 @@ overview.
 - **XCLK tuning** — a camera-clock menu and one-click **auto-tune** that finds the
   fastest WiFi-clean clock for your network (see *The XCLK story* below)
 - **Status readouts** — fps / resolution / KB-per-frame, device uptime, and
-  battery voltage (S3, with a divider on GPIO 1)
-- **Network niceties** — `camcar-<id>.local` via mDNS, a DHCP hostname, and a
+  battery voltage (`car` on the S3, with a divider on GPIO 1)
+- **Network niceties** — `camcar-<id>.local` (`car`) or `cam-<id>.local`
+  (`camera`) via mDNS, a DHCP hostname, and a
   `/config` page for WiFi + settings
 
 ## Hardware
@@ -55,7 +59,8 @@ in [`src/board_config_esp32cam.h`](src/board_config_esp32cam.h).
 ## Build & flash
 
 Everything goes through the `Makefile`. The board defaults to the S3; override
-with `TARGET=cam` for the AI-Thinker.
+with `TARGET=cam` for the AI-Thinker. The profile defaults to `car`; override with
+`PROFILE=camera`.
 
 ```bash
 make install              # esp32 core 3.x + libs (ESP32Servo, Async TCP, ESP Async WebServer)
@@ -64,10 +69,18 @@ make upload               # build + flash over PORT (S3: /dev/ttyACM0, CAM: /dev
 make monitor              # serial monitor @ 115200  (resets the board — see Gotchas)
 make test                 # functional suite vs a live board (HOST=…); needs ffmpeg for RTSP
 
-make build  TARGET=cam    # ...any target for the AI-Thinker ESP32-CAM
+make upload TARGET=cam PROFILE=camera   # camera-only firmware on the AI-Thinker
+make build-all                          # compile all four board/profile combinations
+make upload-ota PROFILE=camera HOST=camcar-f0f5bd.local   # flash over WiFi
 ```
 
+Binaries land in `build/<target>-<profile>/CamCar.ino.bin`. A board can switch
+profile with `make upload-ota` or the Firmware Update box in the web UI. WiFi
+settings, passwords and drive calibration stay on the board. A board without a
+hostname of its own changes name, from `camcar-<id>` to `cam-<id>` or back.
+
 `make build` (compile) is the primary way to verify **without a board**.
+`make test` takes the device password as `DEVICE_PASS=` (default `camcar`).
 
 **WiFi credentials** are not in source: copy `.env.example` → `.env` (gitignored),
 set `WIFI_SSID` / `WIFI_PASSWORD`; the build bakes them into `src/gen/secrets.h`,
@@ -77,9 +90,9 @@ setup access point (`CamCar-setup` / `camcarsetup`) serving
 
 ## Using it
 
-1. Flash, then find the board: `http://camcar-<id>.local/` (mDNS) or the IP from
-   the serial log / your router.
-2. Drive with the left joystick, aim the camera with the right; the top-right
+1. Flash, then find the board: `http://camcar-<id>.local/` or
+   `http://cam-<id>.local/` (mDNS), or the IP from the serial log / your router.
+2. On the car, drive with the left joystick, aim the camera with the right; the top-right
    menus set resolution / quality / camera clock; buttons handle lock, headlight,
    snapshot, and camera stop.
 3. For an external viewer (VLC, ffmpeg, NVR, Motion) open the HTTP-MJPEG stream
@@ -92,7 +105,7 @@ setup access point (`CamCar-setup` / `camcarsetup`) serving
 |---|---|
 | `/` | web UI |
 | `/Camera` (WS) | live JPEG frames |
-| `/CarInput` (WS) | drive / camera / settings commands |
+| `/Control` (WS) | camera and light commands, plus drive commands on the car |
 | `:81/stream` | HTTP-MJPEG (`multipart/x-mixed-replace`), multi-client |
 | `rtsp://<host>:554/mjpeg/1` | RTSP / RTP-JPEG, multi-client (TCP or UDP) |
 | `/snapshot?res=<0–4>[&download=1]` | one high-res still (up to UXGA) |

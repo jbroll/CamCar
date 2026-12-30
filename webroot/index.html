@@ -3,9 +3,12 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-    <title>CamCar Control</title>
+    <title>@TITLE@</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23000'/><circle cx='16' cy='16' r='9' fill='none' stroke='%230f0' stroke-width='3'/><circle cx='16' cy='16' r='3.5' fill='%230f0'/></svg>">
     <link rel="stylesheet" href="/style.css">
+<!-- car -->
+    <link rel="stylesheet" href="/drive.css">
+<!-- /car -->
 </head>
 <body>
     <div id="videoContainer">
@@ -15,16 +18,20 @@
     <button id="menuBtn" type="button" title="Settings">&#9776;</button>
 
     <div id="controlsContainer">
+<!-- car -->
         <div id="motionJoystick" class="joystick-container">
             <div class="joystick-base"></div>
             <div class="joystick-thumb"></div>
         </div>
+<!-- /car -->
 
         <div id="centerPanel">
             <div id="connectionStatus">
                 <span id="streamStats">--</span>
                 <span id="uptime">up --</span>
+<!-- car -->
                 <span id="battery">bat --</span>
+<!-- /car -->
                 <span id="scan"></span>
             </div>
             <div id="mainBar">
@@ -35,10 +42,12 @@
             </div>
         </div>
 
+<!-- car -->
         <div id="cameraPanTilt" class="joystick-container">
             <div class="joystick-base"></div>
             <div class="joystick-thumb"></div>
         </div>
+<!-- /car -->
     </div>
 
     <div id="configOverlay" hidden>
@@ -82,7 +91,7 @@
             <div class="cfg-group">
                 <h3>Tuning</h3>
                 <select id="xclkSelect" title="Camera clock (XCLK MHz). Higher = more fps but can disturb 2.4GHz WiFi; clean values are per-board (use Auto-tune, or watch the fps). 8 is always safe. Persisted; boots safe at 8 if unset."></select>
-                <button id="tuneBtn" type="button" title="Auto-tune XCLK: scans frequencies and picks the fastest clean one for your WiFi (~40s)">&#128269;</button>
+                <button id="tuneBtn" type="button" title="Auto-tune XCLK: scans frequencies and picks the fastest clean one for your WiFi (~75s)">&#128269;</button>
             </div>
 
             <div class="cfg-group">
@@ -109,7 +118,7 @@
             <div class="cfg-group" id="netGroup">
                 <h3>Network &amp; Security</h3>
                 <label class="cfg-field">Hostname
-                    <input id="cfgHostname" type="text" autocomplete="off" placeholder="camcar-xxxxxx">
+                    <input id="cfgHostname" type="text" autocomplete="off">
                 </label>
                 <label class="cfg-field">WiFi SSID
                     <input id="cfgSsid" type="text" autocomplete="off">
@@ -124,6 +133,7 @@
                 <span id="cfgStatus"></span>
             </div>
 
+<!-- car -->
             <div class="cfg-group" id="calGroup">
                 <h3>Calibration</h3>
                 <label class="cfg-check"><input id="cfgMotSwap" type="checkbox"> Swap L/R motors</label>
@@ -151,11 +161,17 @@
                 <button id="cfgCalSave" type="button">Save calibration</button>
                 <span id="cfgCalStatus"></span>
             </div>
+<!-- /car -->
         </div>
     </div>
 
+<!-- car -->
     <script src="/joystick.js"></script>
+<!-- /car -->
     <script src="/socket.js"></script>
     <script src="/app.js"></script>
+<!-- car -->
+    <script src="/drive.js"></script>
+<!-- /car -->
 </body>
 </html>

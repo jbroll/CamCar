@@ -157,12 +157,12 @@ public:
 private:
     static constexpr unsigned long REBOOT_DELAY_MS = 1000;
 
-    static AsyncWebServer* _server;
-    static Preferences _prefs;
-    static const char** _params;
-    static bool _inited;
-    static unsigned long _rebootAt;
-    static bool _changed;
+    static inline AsyncWebServer* _server = nullptr;
+    static inline Preferences _prefs;
+    static inline const char** _params = nullptr;
+    static inline bool _inited = false;
+    static inline unsigned long _rebootAt = 0;
+    static inline bool _changed = false;
 
     static String getValue(const char* param) {
         return get(param);
@@ -172,13 +172,5 @@ private:
         set(param, value);
     }
 };
-
-// Initialize static members
-AsyncWebServer* PrefEdit::_server = nullptr;
-const char** PrefEdit::_params = nullptr;
-Preferences PrefEdit::_prefs;
-bool PrefEdit::_inited = false;
-unsigned long PrefEdit::_rebootAt = 0;
-bool PrefEdit::_changed = false;
 
 #endif

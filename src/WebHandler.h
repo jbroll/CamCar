@@ -4,19 +4,20 @@
 #include <ESPAsyncWebServer.h>
 #include "FileSystem.h"
 #include "PrefEdit.h"
+#include "gen/profile.h"
 
 class WebHandler {
 public:
     static constexpr const char* LOGIN_PAGE =
         "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport "
-        "content=\"width=device-width,initial-scale=1\"><title>CamCar</title>"
+        "content=\"width=device-width,initial-scale=1\"><title>" PROFILE_TITLE "</title>"
         "<style>body{background:#000;color:#0f0;font:16px monospace;display:flex;"
         "height:100vh;margin:0;align-items:center;justify-content:center}"
         "form{display:flex;flex-direction:column;gap:10px;width:min(80vw,280px)}"
         "input,button{background:#000;color:#0f0;border:1px solid #0f0;"
         "padding:10px;font:16px monospace;border-radius:5px}"
         "#e{color:#f55;font-size:13px;min-height:16px}</style></head><body>"
-        "<form method=POST action=/login><h2>CamCar</h2>"
+        "<form method=POST action=/login><h2>" PROFILE_TITLE "</h2>"
         "<input type=password name=password placeholder=Password autofocus>"
         "<button>Unlock</button><span id=e></span></form>"
         "<script>if(location.search.indexOf('e=1')>=0)"

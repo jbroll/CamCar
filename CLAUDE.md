@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-CamCar is firmware for a **Freenove ESP32-S3-WROOM CAM** remote-control car: it streams live JPEG video and accepts drive/camera-gimbal commands over WebSockets, serving a self-contained web UI from flash, plus a high-res still endpoint. Built as an Arduino sketch compiled with `arduino-cli`.
+CamCar is firmware for the **Freenove ESP32-S3-WROOM CAM** and the **AI-Thinker ESP32-CAM**: it streams live JPEG video, serves a self-contained web UI from flash and has a high-res still endpoint. The `car` profile adds drive/camera-gimbal control over WebSockets. Built as an Arduino sketch compiled with `arduino-cli`.
 
 > The project was **ported from the classic AI-Thinker ESP32-CAM to the Freenove ESP32-S3-WROOM CAM**. Anything that still says ESP32-CAM in comments/README is stale; this file and `src/board_config.h` are authoritative.
 
@@ -11,12 +11,16 @@ CamCar is firmware for a **Freenove ESP32-S3-WROOM CAM** remote-control car: it 
 All workflow goes through the `Makefile`:
 
 - `make build` — regenerate embedded web assets, then `arduino-cli compile`
-- `make upload` — build + flash over `PORT` (`/dev/ttyACM0`)
+- `make upload` — build + flash over `PORT` (`/dev/ttyACM0`, or `/dev/ttyUSB0` for `TARGET=cam`)
+- `make upload-ota HOST=<board>` — build + flash over WiFi
+- `make build-all` — compile all four `TARGET`/`PROFILE` combinations; run it after changing shared code
 - `make monitor` — serial monitor at 115200 (**see the serial-resets-the-board gotcha below**)
 - `make install` — install esp32 core + libs (ESP32Servo, "Async TCP", "ESP Async WebServer"). Micro-RTSP is **vendored in-repo** (`libraries/Micro-RTSP`, passed via `--libraries`), so it needs no install.
-- `make test` — functional suite (`tests/functional.py`) against a live board: every transport + camera-config cycling. Override the target with `HOST=` (e.g. `make test HOST=camcar-840d8e.local`). Stdlib-only (plus ffmpeg for RTSP) — no venv.
+- `make test` — functional suite (`tests/functional.py`) against a live board: every transport + camera-config cycling. Override the target with `HOST=` (e.g. `make test HOST=camcar-840d8e.local`) and the device password with `DEVICE_PASS=`. Stdlib-only (plus ffmpeg for RTSP) — no venv.
 
-**FQBN:** `esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=huge_app`
+**Variables:** `TARGET=s3|cam` picks the board (default `s3`), `PROFILE=car|camera` picks what the firmware does (default `car`). Output goes to `build/<target>-<profile>/`.
+
+**FQBN (S3):** `esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=huge_app`
 - **OPI PSRAM is required** (camera framebuffers, incl. UXGA snapshots).
 - `huge_app` partition (the binary exceeds the default 1.25 MB app slot).
 - Requires esp32 core **3.x** (verified 3.3.5–3.3.8). Uses the **pin-based LEDC API** (`ledcAttach`/`ledcAttachChannel`/`ledcWrite(pin,…)`); the old `ledcSetup`/`ledcAttachPin` were removed in core 3.x and won't compile.
@@ -24,6 +28,25 @@ All workflow goes through the `Makefile`:
 `make build` (`arduino-cli compile`) is the primary way to verify **without a board** — only `upload`/`monitor`/`test` need hardware. `make test` is a live-board functional suite (no on-host unit tests).
 
 **WiFi credentials** are not in source: copy `.env.example` → `.env` (gitignored), set `WIFI_SSID`/`WIFI_PASSWORD`; `make build` bakes them into `src/gen/secrets.h`. No `.env` → boots a setup SoftAP. (See *WiFi provisioning*.)
+
+## Profiles
+
+`scripts/gen-profile.sh` writes `src/gen/profile.h` (`PROFILE_NAME`, `PROFILE_TITLE`, `HOSTNAME_PREFIX`, `HAS_CAR`) and empties `src/gen/` when the profile changes, because everything in that folder is compiled.
+
+| File | Holds | Profiles |
+|---|---|---|
+| `CamCar.ino` | `setup()` and `loop()` | all |
+| `src/WifiLink.*` | station join, reconnect, setup AP, hostname | all |
+| `src/WebRoutes.*` | port-80 routes, `/Camera` and `/Control` sockets | all |
+| `src/CameraSettings.*` | `key,value` commands, saved XCLK and fps, light | all |
+| `src/Car.*` | motors, servos, calibration, battery | `car` |
+| `webroot/app.js`, `style.css` | camera UI | all |
+| `webroot/drive.js`, `drive.css`, `joystick.js` | joysticks, battery, calibration UI | `car` |
+
+- In `index.html`, lines between `<!-- car -->` and `<!-- /car -->` are left out of other profiles, and `@TITLE@` becomes the profile's title.
+- `drive.js` hooks into `app.js` through the `device-status`, `settings-open` and `settings-loaded` document events, so `app.js` has no car code.
+- `/config.json` reports the running profile as `profile`. The tests use it to skip driving on camera firmware.
+- Calibration keys stay in NVS on camera firmware, so a board can switch back to `car` without recalibrating.
 
 ## Hardware & pin map (`src/board_config.h`)
 
@@ -57,21 +80,21 @@ The camera XCLK **boots at 8 MHz** (`XCLK_FREQ_HZ` in `Camera.cpp`) — the alwa
 - **Auto-adapt** (`adaptAndReport`, every 2 s): if >25 % of frame-slots were dropped, step the resolution **down** one rung; after 2 clean windows step **up** toward the user-selected ceiling. Reuses the frame-drop as the congestion signal; dormant on a clear link. Replaced an over-built 14-level quality controller that was removed.
 - **Stream report:** every 2 s `sendFrame` prints `[stream] <fps> | <mode> | dropped <n> | queue <n> | RSSI <dBm>` and `[adapt]` on each step.
 
-**Snapshot:** `GET /snapshot?res=<0–4>[&download=1]` (handler in `CamCar.ino`) → `CameraHandler::captureSnapshot(index)`. It cooperatively **pauses** `sendFrame` (a flag the loop acknowledges), switches the sensor up to `SNAP_LADDER` size (VGA…**UXGA 1600×1200**) at higher quality, grabs one frame, restores, resumes. The fb is streamed via a filler response and freed after the last chunk. UI has a snapshot picker + View/Save buttons.
+**Snapshot:** `GET /snapshot?res=<0–4>[&download=1]` (handler in `src/WebRoutes.cpp`) → `CameraHandler::captureSnapshot(index)`. It cooperatively **pauses** `sendFrame` (a flag the loop acknowledges), switches the sensor up to `SNAP_LADDER` size (VGA…**UXGA 1600×1200**) at higher quality, grabs one frame, restores, resumes. The fb is streamed via a filler response and freed after the last chunk. UI has a snapshot picker + View/Save buttons.
 
-## Motor & servo control (`CamCar.ino`)
+## Motor & servo control (`src/Car.cpp`, `car` profile only)
 
 **Proportional differential (tank) drive via sign-magnitude PWM.** No separate enable channels: enable is tied HIGH in hardware, and each motor's speed is PWM on whichever **input** matches its direction (`driveMotor(in1,in2,speed)`; PWM the active input, hold the other low). This gives independent per-track proportional speed.
 
 - `tankDrive(x,y)` arcade-mixes throttle (y) and turn (x) → left/right speeds.
 - `cameraControl(x,y)` → pan/tilt servo angles.
 
-**Control protocol** (`/CarInput` WebSocket text frames):
-- `tank <x> <y>` and `camr <x> <y>` — space-delimited, x/y in −100..100 (sent by the UI joysticks).
+**Control protocol** (`/Control` WebSocket text frames):
+- `tank <x> <y>` and `camr <x> <y>` — space-delimited, x/y in −100..100 (sent by the UI joysticks). `car` only.
 - Comma-delimited `key,value`: `Resolution,<index>` (ladder index), `Quality,<q>` (JPEG q 4–63, **lower = sharper/bigger**), `Lock,<0|1>` (1 = freeze resolution / disable auto-adapt), `Light,<0|1>` (headlight on `LIGHT_PIN`).
-- The parser reads the first whitespace token; if it's `tank`/`camr` it dispatches those, else it falls back to comma `key,value`. Disconnect → safe-stop + center servos.
+- `Car::handleCommand` takes `tank`/`camr`; anything else goes to `CameraSettings::handleCommand` as comma `key,value`. On the car, disconnect → safe-stop + center servos.
 
-**Status frames (device → page):** the camera socket also sends text frames the page distinguishes from binary JPEG by type: `up <seconds>` (device uptime, from `adaptAndReport`) and — where `BATTERY_PIN >= 0` (S3 GPIO 1 = ADC1_CH0, the old motor-EN spare; no free ADC1 pin on the ESP32-CAM) — `bat <volts> <percent>` every 2 s from `loop()`. Battery wiring is a resistor divider into `BATTERY_PIN`; `BATTERY_DIVIDER`/`BATTERY_VMIN`/`BATTERY_VMAX` in `CamCar.ino` calibrate it (defaults: 200k/100k divider, 2S LiPo 6.0–8.4 V). Read via `analogReadMilliVolts` (factory-calibrated), averaged over 8 samples.
+**Status frames (device → page):** the camera socket also sends text frames the page distinguishes from binary JPEG by type: `up <seconds>` (device uptime, from `adaptAndReport`) and — where `BATTERY_PIN >= 0` (S3 GPIO 1 = ADC1_CH0, the old motor-EN spare; no free ADC1 pin on the ESP32-CAM) — `bat <volts> <percent>` every 2 s from `Car::batteryTick`. Battery wiring is a resistor divider into `BATTERY_PIN`; `BATTERY_DIVIDER`/`BATTERY_VMIN`/`BATTERY_VMAX` in `src/Car.cpp` calibrate it (defaults: 200k/100k divider, 2S LiPo 6.0–8.4 V). Read via `analogReadMilliVolts` (factory-calibrated), averaged over 8 samples.
 
 ## Streaming servers (`src/StreamServer.h`, `MjpegStreamServer.h`, `RtspStreamServer.h`)
 
@@ -84,7 +107,7 @@ The WS `/Camera` live view runs on **AsyncWebServer** (event loop on the `async_
 - **`MjpegStreamServer`** — `http://<host>:81/stream`, `multipart/x-mixed-replace`, for VLC/ffmpeg/NVRs/Motion. **Multi-client, non-blocking multiplex** (up to `MAX_CLIENTS`, default 4): keeps a `std::list<Client>`, refreshes one PSRAM staging copy of the latest frame via `copyLatestFrame()`, then fans it into each client's own PSRAM buffer. Each loop pushes per client with `::send(fd, …, MSG_DONTWAIT)`, advancing a per-client write offset — partial writes resume next iteration, so a slow client only drops frames (skips to the newest staged frame when it finishes) and never stalls the others. **Do not gate writes on `availableForWrite()`** — it returns 0 on this lwip client (this was the original single-client bug: frames loaded but the write offset never advanced); `MSG_DONTWAIT` send is the reliable non-blocking write and also surfaces `ECONNRESET`/`EPIPE` for prompt client reaping. HTTP headers go out on a normal blocking `print()` (tiny, fresh socket). Verified: 3 curl clients + a Motion server concurrently, each at full producer fps (~17–18 at 14 MHz XCLK).
 - **`RtspStreamServer`** — `rtsp://<host>:554/mjpeg/1`, RTP/JPEG (RFC 2435) via **vendored Micro-RTSP** (`libraries/Micro-RTSP`, a minimal `CStreamer`+`CRtspSession` subset). `SharedFrameStreamer` feeds `copyLatestFrame()` instead of grabbing; we patched `CStreamer::setDimensions()` so the RTP width/height tracks the runtime resolution (auto-adapt) per frame. **Session ownership (patched):** `RtspStreamServer::run()`'s reap loop is the *sole* owner of `CRtspSession` deletion — it deletes the session, frees the `WiFiClient*`, and decrements the stream-client count. We removed the `delete session` from `CStreamer::handleRequests` (stock Micro-RTSP deleted there too, which double-freed / use-after-free read `m_stopped` on the ordinary TEARDOWN/disconnect path and rebooted the board). **Multiple concurrent sessions** are supported: the per-request gluing buffer/cursor/state in `CRtspSession::handleRequests` were function statics shared across all sessions (cross-session parse corruption) — now per-session members (`m_RecvBuf`/`m_RecvBufPos`/`m_HdrState`). Note the static RTP packet buffer (`CStreamer::SendRtpPacket`'s `RtpBuf[2048]`) is still shared, which is safe because all sessions are serviced sequentially on the one `rtsp_stream` task.
 
-All MJPEG (the OV2640 has no H.264 encoder). Verified on both boards: the **single producer** feeds WS + `:81` MJPEG + `:554` RTSP **concurrently** (S3 ~16/16/13 fps at 14 MHz XCLK), and `/CarInput` WS ping→pong RTT stays flat under stream load (median ~5 ms, unchanged) — proving the pumps never block `async_tcp`. (`make build` requires `--libraries libraries` for the vendored lib; the Makefile sets it.)
+All MJPEG (the OV2640 has no H.264 encoder). Verified on both boards: the **single producer** feeds WS + `:81` MJPEG + `:554` RTSP **concurrently** (S3 ~16/16/13 fps at 14 MHz XCLK), and `/Control` WS ping→pong RTT stays flat under stream load (median ~5 ms, unchanged) — proving the pumps never block `async_tcp`. (`make build` requires `--libraries libraries` for the vendored lib; the Makefile sets it.)
 
 ## Embedded web-asset pipeline
 
@@ -93,17 +116,19 @@ All MJPEG (the OV2640 has no H.264 encoder). Verified on both boards: the **sing
 - `scripts/file-system.sh` → `file-entries.cpp` (the `FileSystem::files[]` table).
 - `scripts/gen-secrets.sh` → `secrets.h` from `.env`.
 
-The `Makefile` `gen-sources` target runs all three before compiling. **`src/gen/` is generated and gitignored — never edit by hand; edit `webroot/`/`.env` and rebuild.** The Arduino IDE won't regenerate them — use `make`. `WebHandler::begin` serves them via an `onNotFound` lookup with `Content-Encoding: gzip`.
+- `scripts/gen-profile.sh` → `profile.h` from `PROFILE`.
 
-> The live camera renderer is the **inline** handler in `webroot/index.html` (img.src + revoked object URLs). `webroot/Camera.js` is **dead code, not loaded** — don't edit it expecting changes.
+The `Makefile` `gen-sources` target runs all four before compiling. **`src/gen/` is generated and gitignored — never edit by hand; edit `webroot/`/`.env` and rebuild.** The Arduino IDE won't regenerate them — use `make`. `WebHandler::begin` serves them via an `onNotFound` lookup with `Content-Encoding: gzip`.
 
-## WiFi provisioning (`setupWiFi()`)
+> The live camera renderer is the **`onmessage`** handler in `webroot/app.js` (img.src + revoked object URLs).
 
-`.env` → `secrets.h` (build-time defaults) → seeded into NVS on first boot → NVS is authoritative. STA join with a 15 s timeout; on no-creds or timeout, a setup SoftAP (`CamCar-setup` / `camcarsetup`) serves `http://192.168.4.1/config`. `WiFi.setSleep(false)` is set **after** association (it doesn't stick before). RSSI is logged at connect. Build-time defaults are recoverable from a flash dump (out of git, not secret from physical access).
+## WiFi provisioning (`src/WifiLink.cpp`)
+
+`.env` → `secrets.h` (build-time defaults) → seeded into NVS on first boot → NVS is authoritative. STA join with a 45 s timeout; on no-creds or timeout, a setup SoftAP (`CamCar-setup` / `camcarsetup`) serves `http://192.168.4.1/config`. `WiFi.setSleep(false)` is set **after** association (it doesn't stick before). RSSI is logged at connect. Build-time defaults are recoverable from a flash dump (out of git, not secret from physical access).
 
 ## Config persistence (`src/PrefEdit.h`)
 
-NVS key/values via `Preferences` (namespace `config`, keys in `src/Prefs.h`), editable at `/config`. `initStorage()` opens NVS before the server exists (used by `setupWiFi()` via `get`/`set`); changing `ssid`/`password` schedules a deferred reboot via `PrefEdit::loop()` so the HTTP response flushes first.
+NVS key/values via `Preferences` (namespace `config`, keys in `src/Prefs.h`), editable at `/config`. `initStorage()` opens NVS before the server exists (used by `WifiLink::begin()` via `get`/`set`); changing `ssid`/`password` schedules a deferred reboot via `PrefEdit::loop()` so the HTTP response flushes first.
 
 ## Gotchas & hard-won lessons
 
@@ -112,5 +137,5 @@ NVS key/values via `Preferences` (namespace `config`, keys in `src/Prefs.h`), ed
 - **Diagnosing WiFi vs. firmware:** `ping` the board (bypasses camera/WS/browser). The dev laptop is likely on **5 GHz**; the ESP32-S3 is **2.4 GHz-only**, so ping the board *and* the gateway to compare. Disabling the camera and re-pinging isolates camera-clock interference from RF environment.
 - **Single camera viewer:** the firmware streams to one `mClientId`; a second `/Camera` connection steals the stream. Two tabs/probes fight each other.
 - **WiFi credentials were committed in plaintext historically and were scrubbed from git history** (force-pushed). Treat the old `lucky7`/`REDACTED` password as compromised — rotate it. `.env` and `src/gen/secrets.h` are gitignored.
-- Header-only classes define inline static members in the `.h` (`PrefEdit`) — include in exactly one TU.
+- `Prefs.h` and `OtaWeb.h` define globals in the header — include each in exactly one TU. `PrefEdit.h` uses `static inline` members and can go anywhere.
 - The build is `CamCar.ino` (root, required by Arduino) + everything under `src/`. Build/asset-gen scripts live in `scripts/`, the UI mock + Python deps in `tools/`, the live-board suite in `tests/`.

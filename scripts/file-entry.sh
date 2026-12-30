@@ -1,10 +1,14 @@
 #!/bin/bash
 set -e
 
-# Usage: ./file-entry.sh input_file
-# Example: ./file-entry.sh webroot/index.html
+# Usage: ./file-entry.sh input_file [car|camera]
+# Example: ./file-entry.sh webroot/index.html camera
+#
+# In HTML, @TITLE@ becomes the profile's title, and the lines from <!-- car -->
+# to <!-- /car --> are left out of any other profile.
 
 input="$1"
+profile="${2:-car}"
 filename=$(basename "$input")
 filename_cpp="${filename//./_}_file.cpp"
 filename_h="${filename//./_}_file.h"
@@ -51,7 +55,20 @@ if [ ! -f "$input" ] ; then
     exit 1
 fi
 
-cat $input | gzipper > $output_h
+function profiled {
+    case "$filename" in
+        *.html)
+            title=$(sed -n 's/^#define PROFILE_TITLE "\(.*\)"/\1/p' src/gen/profile.h)
+            if [ "$profile" = car ]; then
+                sed -e '/<!-- \/\{0,1\}car -->/d' -e "s/@TITLE@/$title/" "$input"
+            else
+                sed -e '/<!-- car -->/,/<!-- \/car -->/d' -e "s/@TITLE@/$title/" "$input"
+            fi ;;
+        *) cat "$input" ;;
+    esac
+}
+
+profiled | gzipper > $output_h
 
 cat > "$output_cpp" << EOF
 #include <pgmspace.h>
