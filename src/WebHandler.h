@@ -8,7 +8,7 @@
 class WebHandler {
 public:
     static constexpr const char* LOGIN_PAGE =
-        "<!DOCTYPE html><html><head><meta name=viewport "
+        "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport "
         "content=\"width=device-width,initial-scale=1\"><title>CamCar</title>"
         "<style>body{background:#000;color:#0f0;font:16px monospace;display:flex;"
         "height:100vh;margin:0;align-items:center;justify-content:center}"
@@ -26,7 +26,7 @@ public:
     static void begin(AsyncWebServer& server) {
         server.onNotFound([](AsyncWebServerRequest *request) {
             if (!PrefEdit::checkAuth(request)) {
-                request->send(200, "text/html", LOGIN_PAGE);
+                request->send(200, "text/html; charset=utf-8", LOGIN_PAGE);
                 return;
             }
 

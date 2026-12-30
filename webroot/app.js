@@ -181,7 +181,8 @@ window.onload = function () {
     document.getElementById("tuneBtn").addEventListener("click", function () {
         if (websocketCarInput) websocketCarInput.send("XclkScan");
         var s = document.getElementById("scan");
-        if (s) s.textContent = "tuning XCLK… (~40s)";
+        if (s) s.textContent = "tuning XCLK… (~75s)";
+        closeDialog();   // reveal the video + scan progress behind the overlay
     });
 
     // Camera stop/start: stopping deinits the camera (XCLK off) so its 2.4GHz

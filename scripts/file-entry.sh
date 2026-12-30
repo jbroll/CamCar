@@ -20,9 +20,9 @@ url=$([ "$filename" = "index.html" ] && echo "/" || echo "/$filename")
 
 # Derive MIME type
 case "$filename" in
-    *.html) mime="text/html";;
-    *.js) mime="application/javascript";;
-    *.css) mime="text/css";;
+    *.html) mime="text/html; charset=utf-8";;
+    *.js) mime="application/javascript; charset=utf-8";;
+    *.css) mime="text/css; charset=utf-8";;
     *.png) mime="image/png";;
     *.jpg|*.jpeg) mime="image/jpeg";;
     *.svg) mime="image/svg+xml";;
