@@ -10,7 +10,10 @@ ifeq ($(TARGET),cam)
   # min_spiffs gives dual 1.9MB OTA app slots on the AI-Thinker's 4MB flash
   # (binary ~1.4MB fits with headroom), enabling the same web /update OTA as
   # the S3. One-time USB flash needed to lay down the OTA table.
-  BOARD = esp32:esp32:esp32cam:PartitionScheme=min_spiffs
+  # FlashMode=dio: some AI-Thinker modules ship a flash chip without the QIE
+  # bit, and a QIO build boot-loops in flash init ("Failed to set QIE bit").
+  # DIO boots everywhere; flash-speed cost is negligible.
+  BOARD = esp32:esp32:esp32cam:PartitionScheme=min_spiffs,FlashMode=dio
   PORT ?= /dev/ttyUSB0
 else
   BOARD = esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=custom
