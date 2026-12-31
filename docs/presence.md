@@ -24,7 +24,7 @@ curl -u :camcar http://presence-f0f884.local/presence
 | `for_s` | seconds since `occupied` last changed |
 | `last_seen_s` | seconds since the last movement or person, -1 for never |
 | `motion` | movement in the latest picture |
-| `person` | a person was recognized |
+| `person` | a person was recognized, whether or not `occupied` is true |
 | `radio` | the WiFi signal is varying as it does when something moves |
 | `x`, `y` | middle of the last movement, 0 to 1 from the top left of the picture |
 | `score_left`, `score_right` | person score of each side of the picture, 0 to 1 |
@@ -32,7 +32,7 @@ curl -u :camcar http://presence-f0f884.local/presence
 | `light` | average brightness, 0 to 255, after the camera's own exposure control |
 | `noise` | average picture noise, in the same units as `light` |
 | `camera` | false when no picture has come for 5 seconds |
-| `look_ms` | time spent on the latest picture |
+| `look_ms` | time spent looking for motion in the latest picture, without the person model |
 
 The web page shows the same values. It gets them as a text message on the
 `/Camera` socket, see [control-protocol.md](control-protocol.md).
@@ -60,11 +60,13 @@ A change of brightness across the whole picture is a lamp, a cloud or the
 camera's exposure control. The detector then waits until the brightness has been
 steady for four pictures.
 
-**Person** (`PersonModel.cpp`). TensorFlow's `person_detect` model sees a 96x96
+**Person** (`PersonModel.cpp`, `PersonVote.h`). TensorFlow's `person_detect` model sees a 96x96
 square, so it looks at the left and the right of the picture in turn. A person
-counts after two high scores in a row on one side. The model runs only while the
-room is occupied and nothing is moving, because it takes about 0.7 seconds on the
-AI-Thinker.
+counts after two high scores in a row on one side. The model runs all the time.
+One run needs about 0.7 seconds of processor time on the AI-Thinker, so it has
+its own task on core 1. Frame capture and the stream servers use that core first,
+so the model gets slower while someone is watching. Motion is checked on core 0
+and does not wait for the model.
 
 **WiFi signal** (`RadioMotion.cpp`). The board pings the router every 50 ms and
 measures how much the strength of the received subcarriers varies. More than
@@ -75,7 +77,7 @@ but also reacts to movement in the next room, so it is off by default.
 room occupied. Motion or a recognized person keeps it occupied. A person score
 alone does not start it, since the model can take furniture for a person.
 
-`Motion.h`, `Occupancy.h` and `RadioLevel.h` do not use Arduino code.
+`Motion.h`, `Occupancy.h`, `PersonVote.h` and `RadioLevel.h` do not use Arduino code.
 `make test-unit` tests them on a computer.
 
 ## Limits

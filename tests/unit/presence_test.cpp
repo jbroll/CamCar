@@ -5,6 +5,7 @@
 
 #include "../../src/presence/Motion.h"
 #include "../../src/presence/Occupancy.h"
+#include "../../src/presence/PersonVote.h"
 #include "../../src/presence/RadioLevel.h"
 
 static int failures = 0;
@@ -149,6 +150,26 @@ static void room_empties_after_the_hold_time() {
     }
 }
 
+static void two_high_scores_in_a_row_on_one_side_are_a_person() {
+    for (int side : {0, 1}) {
+        PersonVote v;
+        CHECK(!v.update(side, 0.9f, 0.7f));
+        CHECK(!v.update(1 - side, 0.1f, 0.7f));
+        CHECK(v.update(side, 0.7f, 0.7f));
+        CHECK(v.update(1 - side, 0.1f, 0.7f));
+        CHECK(!v.update(side, 0.6f, 0.7f));
+    }
+}
+
+static void separate_high_scores_are_not_a_person() {
+    PersonVote v;
+    CHECK(!v.update(0, 0.9f, 0.7f));
+    CHECK(!v.update(1, 0.9f, 0.7f));
+    CHECK(!v.update(0, 0.2f, 0.7f));
+    CHECK(!v.update(1, 0.2f, 0.7f));
+    CHECK(!v.update(0, 0.9f, 0.7f));
+}
+
 static void radio_reports_movement_above_the_quiet_level() {
     for (float quiet : {0.002f, 0.05f}) {
         RadioLevel r;
@@ -173,6 +194,8 @@ int main() {
     RUN(recognized_person_does_not_start_occupancy);
     RUN(still_person_keeps_the_room_occupied);
     RUN(room_empties_after_the_hold_time);
+    RUN(two_high_scores_in_a_row_on_one_side_are_a_person);
+    RUN(separate_high_scores_are_not_a_person);
     RUN(radio_reports_movement_above_the_quiet_level);
     printf(failures ? "%d checks failed\n" : "all passed\n", failures);
     return failures ? 1 : 0;

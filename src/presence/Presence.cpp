@@ -3,12 +3,15 @@
 
 #include "Presence.h"
 
+#include <atomic>
+
 #include <jpeg_decoder.h>
 
 #include "../PrefEdit.h"
 #include "Motion.h"
 #include "Occupancy.h"
 #include "PersonModel.h"
+#include "PersonVote.h"
 #include "RadioLevel.h"
 #include "RadioMotion.h"
 
@@ -22,7 +25,7 @@ static constexpr size_t RGB_CAP = 200 * 150 * 3;   // largest picture decode() m
 static constexpr int W = MotionDetector::WIDTH, H = MotionDetector::HEIGHT;
 
 // The model wants a square, so it looks at the left and the right in turn.
-static constexpr int WINDOWS = 2;
+static constexpr int WINDOWS = PersonVote::SIDES;
 static constexpr int WINDOW_LEFT[WINDOWS] = {0, W - H};
 
 struct Status {
@@ -40,9 +43,16 @@ static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t holdMs = 300000;
 static volatile float personMin = 0.7f;
 static volatile bool useRadio = false;
-static bool modelReady = false;
 
 static uint8_t *jpeg, *rgb, *gray;
+
+// `watch` owns modelPicture, modelWindow and modelScore, except while Running.
+enum class Model { Off, Idle, Running, Done };
+static std::atomic<Model> modelState{Model::Off};
+static TaskHandle_t modelTask = nullptr;
+static uint8_t* modelPicture;
+static int modelWindow = 0;
+static float modelScore = 0;
 
 // Decodes at the scale that gives at least the needed detail, then resamples.
 static bool decode(size_t len) {
@@ -73,8 +83,16 @@ static float personScore(int window) {
   constexpr int N = PersonModel::SIZE;
   for (int y = 0; y < N; y++)
     for (int x = 0; x < N; x++)
-      in[y * N + x] = (int)gray[(y * H / N) * W + WINDOW_LEFT[window] + x * H / N] - 128;
+      in[y * N + x] = (int)modelPicture[(y * H / N) * W + WINDOW_LEFT[window] + x * H / N] - 128;
   return PersonModel::score();
+}
+
+static void recognize(void*) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    modelScore = personScore(modelWindow);
+    modelState = Model::Done;
+  }
 }
 
 static uint8_t averageLight() {
@@ -89,8 +107,7 @@ static void watch(void*) {
   RadioLevel radioLevel;
   Status s;
   uint32_t seq = 0, lastLook = 0;
-  int window = 0;
-  int hits[WINDOWS] = {};
+  PersonVote vote;
 
   for (;;) {
     delay(20);
@@ -107,22 +124,27 @@ static void watch(void*) {
       if (r.motion) { s.x = r.x; s.y = r.y; }
       s.light = averageLight();
       s.noise = motion.noise();
-      if (!s.occupied) {
-        s.person = false;
-        for (int i = 0; i < WINDOWS; i++) { s.score[i] = 0; hits[i] = 0; }
-      } else if (modelReady && !r.motion) {
-        // Slow on the AI-Thinker, so only when the answer matters.
-        s.score[window] = personScore(window);
-        hits[window] = s.score[window] >= personMin ? hits[window] + 1 : 0;
-        window = (window + 1) % WINDOWS;
-        // Two looks in a row at the same side, because single ones are often wrong.
-        s.person = hits[0] >= 2 || hits[1] >= 2;
-      }
       s.camera = true;
       s.lookMs = millis() - now;
       lastLook = now;
     } else if (now - lastLook > CAMERA_LOST_MS) {
       s.camera = s.motion = s.person = false;
+      vote = {};
+      for (float& score : s.score) score = 0;
+    }
+
+    if (modelState == Model::Done) {
+      if (s.camera) {
+        s.score[modelWindow] = modelScore;
+        s.person = vote.update(modelWindow, modelScore, personMin);
+      }
+      modelWindow = (modelWindow + 1) % WINDOWS;
+      modelState = Model::Idle;
+    }
+    if (looked && modelState == Model::Idle) {
+      memcpy(modelPicture, gray, W * H);
+      modelState = Model::Running;
+      xTaskNotifyGive(modelTask);
     }
 
     static uint32_t lastRadio = 0;
@@ -198,12 +220,17 @@ void begin(CameraHandler& camera) {
   jpeg = (uint8_t*)ps_malloc(JPEG_CAP);
   rgb = (uint8_t*)ps_malloc(RGB_CAP);
   gray = (uint8_t*)ps_malloc(W * H);
-  if (!jpeg || !rgb || !gray) {
+  modelPicture = (uint8_t*)ps_malloc(W * H);
+  if (!jpeg || !rgb || !gray || !modelPicture) {
     Serial.println("[presence] not enough memory");
     return;
   }
-  modelReady = PersonModel::begin();
-  if (!modelReady) Serial.println("[presence] person model failed to start");
+  // Below the priority of loop() and the stream servers, which share core 1.
+  if (PersonModel::begin() &&
+      xTaskCreatePinnedToCore(recognize, "person", 8192, nullptr, 0, &modelTask, 1) == pdPASS)
+    modelState = Model::Idle;
+  else
+    Serial.println("[presence] person model failed to start");
   RadioMotion::begin();
   camera.setBackgroundFPS(WATCH_FPS);
   xTaskCreatePinnedToCore(watch, "presence", 12288, nullptr, 1, nullptr, 0);
